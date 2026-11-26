@@ -86,6 +86,10 @@ The SDKs also record some of these pushes on their own: on iOS when someone taps
 arrives. To count every push, report them from your backend. The Notification Service Extension doesn't record anything. Guide:
 https://heraldsdk.com/docs/push-notifications/pushes-your-app-sends
 
+## Geofences
+
+0.7.0, not released yet. Add the `HeraldGeofence` library product, ask for "Always" location permission in your own flow, then call `Herald.shared.enableGeofences()` after `configure` at every launch. The SDK never asks for permission and reads no location before that call. It monitors the app's 20 nearest geofences (Settings, Geofences in the console) and sends `$geofence_enter` / `$geofence_exit`. Guide: https://heraldsdk.com/docs/concepts/geofences
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

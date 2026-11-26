@@ -2,6 +2,14 @@
 
 Releases follow the policy on [Versioning and support](https://heraldsdk.com/docs/operations/versioning-and-support). iOS and Android share version numbers.
 
+## 0.7.0
+
+Not released yet.
+
+### Added
+
+- New library product `HeraldGeofence` (depends on `HeraldSDK` and CoreLocation; `HeraldSDK` still doesn't link CoreLocation). `Herald.shared.enableGeofences()` downloads the app's geofence list (`GET /api/v1/sdk/geofences`, app key, ETag, cached on disk) and monitors the 20 nearest by edge distance with region monitoring, minus regions the app monitors itself, re-picked on significant location change when the app has more. Needs "Always" permission, which the app requests; without it the call logs a warning and does nothing. Crossings send `$geofence_enter` / `$geofence_exit` with `geofence_id` and `geofence_name`, at most one per geofence and direction every 5 minutes, and nothing while the SDK is off. The `geofences` remote setting set to `false` stops monitoring. `disableGeofences()` stops monitoring Herald's regions.
+
 ## 0.6.0
 
 ### Added
