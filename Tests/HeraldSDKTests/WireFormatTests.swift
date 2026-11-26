@@ -175,6 +175,15 @@ final class WireFormatTests: XCTestCase {
         XCTAssertEqual(HeraldPushPayload(userInfo: ["nexus_decision_id": "d", "herald_actions": "not json"])?.actions, [])
     }
 
+    func testStoryPageActionsOpenThePagesLink() throws {
+        let story = #"[{"image_url":"https://x.co/1.jpg","title":"A","subtitle":"a","deeplink":"lumen://one"},{"image_url":"https://x.co/2.jpg","title":"B","subtitle":"b"}]"#
+        let payload = try XCTUnwrap(HeraldPushPayload(userInfo: ["herald_message_id": "m", "herald_story": story, "deeplink": "lumen://push"]))
+        XCTAssertEqual(payload.deeplink(forAction: "herald_story_page_0"), URL(string: "lumen://one"))
+        XCTAssertEqual(payload.deeplink(forAction: "herald_story_page_1"), URL(string: "lumen://push"), "a page without a link opens the push's")
+        XCTAssertEqual(payload.deeplink(forAction: "herald_story_page_9"), URL(string: "lumen://push"))
+        XCTAssertEqual(payload.deeplink(forAction: nil), URL(string: "lumen://push"))
+    }
+
     func testAttributeValidation() {
         XCTAssertNil(Validation.attributes("a", [
             "ok": "x", "n": 1, "list": ["a", "b"], "none": nil, "$custom": "x",

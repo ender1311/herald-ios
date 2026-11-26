@@ -216,6 +216,52 @@ final class RichPushTests: XCTestCase {
     }
 }
 
+final class StoryTests: XCTestCase {
+    private let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
+    private let pagesJSON = #"[{"image_url":"https://x.co/1.png","title":"A","subtitle":"a","deeplink":"lumen://one"},{"image_url":"https://x.co/2.png","title":"B","subtitle":"b"},{"image_url":"http://x.co/3.png","title":"C","subtitle":"c"}]"#
+
+    func testParsesPagesFromAStringOrAnArray() {
+        let pages = HeraldStory.pages(in: ["herald_story": pagesJSON])
+        XCTAssertEqual(pages.map(\.title), ["A", "B"], "a page without an https image is skipped")
+        XCTAssertEqual(pages[0].deeplink, URL(string: "lumen://one"))
+        XCTAssertNil(pages[1].deeplink)
+        let native: [[String: Any]] = [
+            ["image_url": "https://x.co/1.png", "title": "A", "subtitle": "a"], ["image_url": "https://x.co/2.png", "title": "B", "subtitle": "b"],
+        ]
+        XCTAssertEqual(HeraldStory.pages(in: ["herald_story": native]).count, 2)
+        XCTAssertEqual(HeraldStory.pages(in: ["herald_story": [native[0]]]), [], "one page is no story")
+        XCTAssertEqual(HeraldStory.pages(in: ["herald_story": "not json"]), [])
+        XCTAssertEqual(HeraldStory.pages(in: [:]), [])
+    }
+
+    func testRegistersTheStoryCategoryOnce() throws {
+        let story = HeraldStory.notificationCategory(openTitle: "Open")
+        XCTAssertEqual(story.identifier, "HERALD_STORY")
+        XCTAssertEqual(story.actions.map(\.identifier), ["herald_story_page_0"])
+        let own = UNNotificationCategory(identifier: "app.reply", actions: [], intentIdentifiers: [])
+        let added = try XCTUnwrap(HeraldStory.categories(adding: story, to: [own]))
+        XCTAssertEqual(Set(added.map(\.identifier)), ["app.reply", "HERALD_STORY"])
+        XCTAssertNil(HeraldStory.categories(adding: story, to: added))
+    }
+
+    func testAttachesEveryPageImageInOrderSkippingFailures() async {
+        StubProtocol.routes = [
+            "https://x.co/1.png": .init(mimeType: "image/png", body: png),
+            "https://x.co/2.png": .init(status: 404, mimeType: "image/png"),
+            "https://x.co/3.png": .init(mimeType: "image/png", body: png),
+        ]
+        defer { StubProtocol.routes = [:] }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubProtocol.self]
+        let three = #"[{"image_url":"https://x.co/1.png","title":"A","subtitle":"a"},{"image_url":"https://x.co/2.png","title":"B","subtitle":"b"},{"image_url":"https://x.co/3.png","title":"C","subtitle":"c"}]"#
+        let content = UNMutableNotificationContent()
+        content.userInfo = ["herald_story": three]
+        let pages = HeraldStory.pages(in: content.userInfo)
+        let result = await HeraldStory.attachImages(to: content, pages: pages, timeout: 5, session: URLSession(configuration: config))
+        XCTAssertEqual(result.attachments.map(\.identifier), ["herald-story-0", "herald-story-2"])
+    }
+}
+
 final class ActionCategoryTests: XCTestCase {
     private let json = #"[{"id":"a1","title":"Open","deeplink":"lumen://a"},{"id":"a2","title":"Later"},{"id":""},{"id":"a3","title":"C"},{"id":"a4","title":"D"}]"#
 
