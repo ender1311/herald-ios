@@ -51,6 +51,11 @@ enum GeofencePicker {
         }
         return Array(geofences.map { ($0, edge($0)) }.sorted { $0.1 < $1.1 }.prefix(max(limit, 0)).map(\.0))
     }
+
+    /// Significant-change updates only help when some geofences don't fit and there is a free slot to re-pick into.
+    static func needsLocationUpdates(total: Int, monitored: Int, slots: Int) -> Bool {
+        slots > 0 && total > monitored
+    }
 }
 
 /// One event per geofence per transition per 5 minutes on the device.
@@ -76,17 +81,21 @@ struct GeofenceState: Codable {
         return base.appendingPathComponent("Herald", isDirectory: true).appendingPathComponent("geofences.json")
     }
 
-    static func load(appKey: String) -> GeofenceState {
-        guard let data = try? Data(contentsOf: fileURL), let state = try? JSONDecoder().decode(Self.self, from: data),
+    static func load(appKey: String, from url: URL = fileURL) -> GeofenceState {
+        guard let data = try? Data(contentsOf: url), let state = try? JSONDecoder().decode(Self.self, from: data),
             state.appKey == appKey
         else { return GeofenceState(appKey: appKey) }
         return state
     }
 
-    func save() {
-        try? FileManager.default.createDirectory(
-            at: Self.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(self).write(to: Self.fileURL, options: .atomic)
+    func save(to url: URL = fileURL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+
+    /// The crossing history and list go with the rest of the SDK's data when it is turned off or wiped.
+    static func delete(at url: URL = fileURL) {
+        try? FileManager.default.removeItem(at: url)
     }
 }
 
@@ -106,7 +115,7 @@ final class GeofenceMonitor: NSObject, CLLocationManagerDelegate {
         guard let configuration = herald.configuration else {
             return Self.log.error("enableGeofences: call Herald.configure first")
         }
-        guard herald.isEnabled else { return }
+        guard herald.isEnabled else { return forget() }
         let manager = self.manager ?? CLLocationManager()
         guard manager.authorizationStatus == .authorizedAlways else {
             return Self.log.warning("enableGeofences: needs Always location permission, which the app must request")
@@ -135,13 +144,21 @@ final class GeofenceMonitor: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// Works on a fresh launch too: iOS keeps the regions from earlier launches, so a new manager can stop them.
     func disable() {
-        stopMonitoring()
+        stopMonitoring(manager ?? CLLocationManager())
         manager?.delegate = nil
         manager = nil
     }
 
-    private func stopMonitoring() {
+    /// The SDK is off (`setEnabled(false)` / `wipeData()`): stop watching and delete what the module stored.
+    private func forget() {
+        disable()
+        state = nil
+        GeofenceState.delete()
+    }
+
+    private func stopMonitoring(_ manager: CLLocationManager?) {
         guard let manager else { return }
         for region in manager.monitoredRegions where region.identifier.hasPrefix(Self.prefix) {
             manager.stopMonitoring(for: region)
@@ -152,7 +169,7 @@ final class GeofenceMonitor: NSObject, CLLocationManagerDelegate {
     private func apply(_ list: GeofenceList) {
         guard list.enabled else {
             Self.log.info("Geofences are turned off remotely")
-            return stopMonitoring()
+            return stopMonitoring(manager)
         }
         pick(near: manager?.location)
     }
@@ -177,7 +194,7 @@ final class GeofenceMonitor: NSObject, CLLocationManagerDelegate {
         }
         for region in ours where !wanted.contains(where: { same(region, $0) }) { manager.stopMonitoring(for: region) }
         for region in wanted where !ours.contains(where: { same($0, region) }) { manager.startMonitoring(for: region) }
-        if geofences.count > wanted.count {
+        if GeofencePicker.needsLocationUpdates(total: geofences.count, monitored: wanted.count, slots: slots) {
             manager.startMonitoringSignificantLocationChanges()
         } else {
             manager.stopMonitoringSignificantLocationChanges()
@@ -185,7 +202,8 @@ final class GeofenceMonitor: NSObject, CLLocationManagerDelegate {
     }
 
     private func crossed(_ identifier: String, event: String) {
-        guard identifier.hasPrefix(Self.prefix), let herald, herald.isEnabled, var state else { return }
+        guard identifier.hasPrefix(Self.prefix), let herald, var state else { return }
+        guard herald.isEnabled else { return forget() }
         let id = String(identifier.dropFirst(Self.prefix.count))
         let key = "\(id):\(event)"
         let now = Date()

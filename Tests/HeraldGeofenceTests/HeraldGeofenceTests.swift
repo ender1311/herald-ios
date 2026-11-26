@@ -26,6 +26,25 @@ final class HeraldGeofenceTests: XCTestCase {
         XCTAssertEqual(GeofencePicker.nearest([far], to: here, limit: -1), [])
     }
 
+    func testSignificantChangesOnlyWhenSomeDontFitAndASlotIsFree() {
+        XCTAssertTrue(GeofencePicker.needsLocationUpdates(total: 30, monitored: 20, slots: 20))
+        XCTAssertFalse(GeofencePicker.needsLocationUpdates(total: 10, monitored: 10, slots: 20))
+        // The app's own regions fill all 20 slots: nothing to re-pick into.
+        XCTAssertFalse(GeofencePicker.needsLocationUpdates(total: 5, monitored: 0, slots: 0))
+    }
+
+    func testTheStateIsKeptPerAppKeyAndDeletedOnForget() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("geofences.json")
+        var state = GeofenceState(appKey: "pk_a")
+        state.lastEvents["g1:$geofence_enter"] = Date(timeIntervalSince1970: 1)
+        state.save(to: url)
+        XCTAssertEqual(GeofenceState.load(appKey: "pk_a", from: url).lastEvents.count, 1)
+        XCTAssertTrue(GeofenceState.load(appKey: "pk_b", from: url).lastEvents.isEmpty)
+        GeofenceState.delete(at: url)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertTrue(GeofenceState.load(appKey: "pk_a", from: url).lastEvents.isEmpty)
+    }
+
     func testRateLimitsEachTransitionForFiveMinutes() {
         let t = Date(timeIntervalSince1970: 1_000_000)
         let last = ["g1:$geofence_enter": t]
