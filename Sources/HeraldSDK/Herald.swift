@@ -35,6 +35,10 @@ public final class Herald: Sendable {
     private let enabledState = OSAllocatedUnfairLock<Bool?>(initialState: nil)
     private let heraldIdState = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let remoteVersion = OSAllocatedUnfairLock<String?>(initialState: nil)
+    private let startedWith = OSAllocatedUnfairLock<HeraldConfiguration?>(initialState: nil)
+
+    /// What `configure` was given, for Herald's own modules (HeraldGeofence); nil before it runs.
+    package var configuration: HeraldConfiguration? { startedWith.withLock { $0 } }
 
     init() {
         contentCards = ContentCardStore()
@@ -73,6 +77,7 @@ public final class Herald: Sendable {
             return
         }
         Log.level = configuration.logLevel
+        startedWith.withLock { $0 = configuration }
         let bridge = bridge
         let stream = stream
         Task.detached(priority: .utility) {
