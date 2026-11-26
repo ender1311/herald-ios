@@ -179,9 +179,13 @@ final class WireFormatTests: XCTestCase {
         let story = #"[{"image_url":"https://x.co/1.jpg","title":"A","subtitle":"a","deeplink":"lumen://one"},{"image_url":"https://x.co/2.jpg","title":"B","subtitle":"b"}]"#
         let payload = try XCTUnwrap(HeraldPushPayload(userInfo: ["herald_message_id": "m", "herald_story": story, "deeplink": "lumen://push"]))
         XCTAssertEqual(payload.deeplink(forAction: "herald_story_page_0"), URL(string: "lumen://one"))
-        XCTAssertEqual(payload.deeplink(forAction: "herald_story_page_1"), URL(string: "lumen://push"), "a page without a link opens the push's")
+        XCTAssertNil(payload.deeplink(forAction: "herald_story_page_1"), "a page without a link opens just the app")
         XCTAssertEqual(payload.deeplink(forAction: "herald_story_page_9"), URL(string: "lumen://push"))
         XCTAssertEqual(payload.deeplink(forAction: nil), URL(string: "lumen://push"))
+        // Invalid pages are dropped before indexing, as the content extension does: displayed page 1 is raw page 2.
+        let gappy = #"[{"image_url":"https://x.co/1.jpg","title":"A","subtitle":"a","deeplink":"lumen://one"},{"image_url":"http://x.co/2.jpg","title":"B","subtitle":"b","deeplink":"lumen://two"},{"image_url":"https://x.co/3.jpg","title":"C","subtitle":"c","deeplink":"lumen://three"}]"#
+        let drift = try XCTUnwrap(HeraldPushPayload(userInfo: ["herald_message_id": "m", "herald_story": gappy]))
+        XCTAssertEqual(drift.deeplink(forAction: "herald_story_page_1"), URL(string: "lumen://three"))
     }
 
     func testAttributeValidation() {

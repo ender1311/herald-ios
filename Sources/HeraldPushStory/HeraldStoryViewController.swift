@@ -7,7 +7,7 @@ import UserNotificationsUI
 /// The view controller of a Notification Content Extension that shows Herald push stories: one page at a
 /// time (image, title, subtitle) with Previous, Next and Open buttons under the notification. Open hands the
 /// tap to the app as the action `herald_story_page_<index>`; `Herald.shared.handleNotificationResponse(_:)` logs
-/// it as a click on that page and opens the page's deep link. Tapping the notification itself opens the first
+/// it as a click on that page and opens the page's deep link (just the app when the page has none). Tapping the notification itself opens the first
 /// page, as on a device without the extension.
 ///
 /// Make it the extension's principal class:

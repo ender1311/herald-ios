@@ -21,22 +21,24 @@ public enum HeraldStory {
     /// The identifier of page `index`'s image attachment.
     public static func attachmentId(_ index: Int) -> String { "herald-story-\(index)" }
 
-    /// The pages of a story push; empty unless there are at least 2 valid ones (https image, title, subtitle).
+    /// The pages of a story push: invalid pages (no https image, empty title or subtitle) dropped, then at most 10
+    /// kept; empty unless at least 2 remain. HeraldSDK and Android's herald-fcm use the same rules, so page indices match.
     public static func pages(in userInfo: [AnyHashable: Any]) -> [HeraldStoryPage] {
         var raw = userInfo[pagesKey]
         if let text = raw as? String, let data = text.data(using: .utf8) {
             raw = try? JSONSerialization.jsonObject(with: data)
         }
         guard let items = raw as? [Any] else { return [] }
-        let pages = items.prefix(10).compactMap { item -> HeraldStoryPage? in
+        let pages = items.compactMap { item -> HeraldStoryPage? in
             guard let object = item as? [String: Any], let image = object["image_url"] as? String,
                 let url = URL(string: image), url.scheme?.lowercased() == "https",
-                let title = object["title"] as? String, let subtitle = object["subtitle"] as? String
+                let title = object["title"] as? String, !title.isEmpty,
+                let subtitle = object["subtitle"] as? String, !subtitle.isEmpty
             else { return nil }
             let link = (object["deeplink"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
             return HeraldStoryPage(imageURL: url, title: title, subtitle: subtitle, deeplink: link)
-        }
-        return pages.count >= 2 ? pages : []
+        }.prefix(10)
+        return pages.count >= 2 ? Array(pages) : []
     }
 
     /// The category before the content extension sets its own buttons: one "Open" for the first page, so a device

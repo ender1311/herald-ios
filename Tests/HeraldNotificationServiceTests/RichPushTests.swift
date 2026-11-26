@@ -230,6 +230,8 @@ final class StoryTests: XCTestCase {
         ]
         XCTAssertEqual(HeraldStory.pages(in: ["herald_story": native]).count, 2)
         XCTAssertEqual(HeraldStory.pages(in: ["herald_story": [native[0]]]), [], "one page is no story")
+        let emptyTitle: [[String: Any]] = [native[0], native[1], ["image_url": "https://x.co/3.png", "title": "", "subtitle": "c"]]
+        XCTAssertEqual(HeraldStory.pages(in: ["herald_story": emptyTitle]).map(\.title), ["A", "B"], "an empty title drops the page")
         XCTAssertEqual(HeraldStory.pages(in: ["herald_story": "not json"]), [])
         XCTAssertEqual(HeraldStory.pages(in: [:]), [])
     }

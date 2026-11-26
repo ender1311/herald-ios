@@ -8,7 +8,7 @@ Not released yet.
 
 ### Added
 
-- Push stories. New library `HeraldPushStory` for a Notification Content Extension: subclass `HeraldStoryViewController` and set `UNNotificationExtensionCategory` to `HERALD_STORY`. It shows a story push's pages (`herald_story`) one at a time with Previous, Next and Open buttons (`previousTitle`, `nextTitle`, `openTitle` to rename them). Open forwards the action `herald_story_page_<index>` to the app; `handleNotificationResponse` logs a push open and a `button` interaction with that id and opens the page's deep link (else the push's).
+- Push stories. New library `HeraldPushStory` for a Notification Content Extension: subclass `HeraldStoryViewController` and set `UNNotificationExtensionCategory` to `HERALD_STORY`. It shows a story push's pages (`herald_story`) one at a time with Previous, Next and Open buttons (`previousTitle`, `nextTitle`, `openTitle` to rename them). Open forwards the action `herald_story_page_<index>` to the app; `handleNotificationResponse` logs a push open and a `button` interaction with that id and opens the page's deep link (just the app when the page has none). Pages with no https image or an empty title or subtitle are dropped, the same as on Android.
 - `HeraldNotificationService` attaches every story page's image (attachment ids `herald-story-<index>`) and registers the `HERALD_STORY` category (one Open button) if the app hasn't. `HeraldStory` exposes the payload key, category and page parsing; `storyOpenTitle` renames the fallback button.
 
 ## 0.6.0

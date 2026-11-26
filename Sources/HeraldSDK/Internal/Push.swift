@@ -87,7 +87,8 @@ struct HeraldPushPayload: Equatable {
     let messageId: String?
     let deeplink: URL?
     let actions: [Action]
-    /// A push story's page links, by page (`herald_story`); a page without one opens the push's `deeplink`.
+    /// A push story's page links, by page as `HeraldStory.pages(in:)` keeps them (https image, non-empty title and
+    /// subtitle, at most 10, none unless 2 remain); a page without a link opens the app with no deep link.
     let storyLinks: [URL?]
 
     /// Nil when the push is not from Herald (neither a decision id nor a message id), or is a sync push.
@@ -98,7 +99,7 @@ struct HeraldPushPayload: Equatable {
         guard decisionId != nil || messageId != nil else { return nil }
         deeplink = Self.nonEmpty(userInfo["deeplink"]).flatMap(URL.init(string:))
         actions = Self.actions(userInfo[Self.actionsKey])
-        storyLinks = Self.objects(userInfo[Self.storyKey]).map { Self.nonEmpty($0["deeplink"]).flatMap(URL.init(string:)) }
+        storyLinks = Self.storyLinks(userInfo[Self.storyKey])
     }
 
     /// The id interactions are logged under: the message id, else the decision id.
@@ -110,7 +111,7 @@ struct HeraldPushPayload: Equatable {
         if let identifier, identifier.hasPrefix(Self.storyPagePrefix),
             let page = Int(identifier.dropFirst(Self.storyPagePrefix.count)), storyLinks.indices.contains(page)
         {
-            return storyLinks[page] ?? deeplink
+            return storyLinks[page]
         }
         return actions.first { $0.id == identifier }?.deeplink ?? deeplink
     }
@@ -127,6 +128,18 @@ struct HeraldPushPayload: Equatable {
             raw = try? JSONSerialization.jsonObject(with: data)
         }
         return (raw as? [Any] ?? []).map { $0 as? [String: Any] ?? [:] }
+    }
+
+    /// The same page rules as `HeraldStory.pages(in:)` in HeraldNotificationService (and Android's `parseStory`),
+    /// so a page index from the content extension points at the same page here.
+    static func storyLinks(_ value: Any?) -> [URL?] {
+        let links = objects(value).compactMap { page -> URL?? in
+            guard let image = nonEmpty(page["image_url"]).flatMap(URL.init(string:)), image.scheme?.lowercased() == "https",
+                nonEmpty(page["title"]) != nil, nonEmpty(page["subtitle"]) != nil
+            else { return nil }
+            return .some(nonEmpty(page["deeplink"]).flatMap(URL.init(string:)))
+        }.prefix(10)
+        return links.count >= 2 ? Array(links) : []
     }
 
     /// Malformed entries are skipped; at most `maxActions` are kept.
