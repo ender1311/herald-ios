@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 /// Rich push for a Notification Service Extension: adds the action buttons and attaches the video or
-/// image a Herald push carries.
+/// image a Herald push carries. A push story (`herald_story`, see `HeraldStory`) gets every page's image
+/// attached instead, and the `HERALD_STORY` category registered for the `HeraldPushStory` content extension.
 ///
 /// Herald's APNs payload (`src/lib/esp/providers/apns.ts`) sets `aps.mutable-content: 1` and an
 /// `image_url` key when the push has an image (`image` is read too, as on Android). A video push also
@@ -23,6 +24,9 @@ import UserNotifications
 open class HeraldNotificationService: UNNotificationServiceExtension, @unchecked Sendable {
     /// How long to wait for the image before showing the push without it (never past `mediaBudget`).
     open var imageTimeout: TimeInterval { HeraldRichPush.defaultTimeout }
+    /// The button that opens a story push's first page when the app has no `HeraldPushStory` content extension
+    /// (with one, the extension sets its own buttons).
+    open var storyOpenTitle: String { "Open" }
 
     private var contentHandler: ((UNNotificationContent) -> Void)?
     /// The best content so far: the original, then with its action buttons. Delivered on expiry.
@@ -41,6 +45,13 @@ open class HeraldNotificationService: UNNotificationServiceExtension, @unchecked
         nonisolated(unsafe) let content = request.content
         let timeout = imageTimeout
         Task {
+            let pages = HeraldStory.pages(in: content.userInfo)
+            if !pages.isEmpty {
+                await HeraldStory.registerCategory(openTitle: self.storyOpenTitle)
+                let budget = HeraldRichPush.mediaBudget - Date().timeIntervalSince(start)
+                self.deliver(await HeraldStory.attachImages(to: content, pages: pages, timeout: min(timeout, budget)))
+                return
+            }
             nonisolated(unsafe) let withActions = await HeraldRichPush.applyActions(to: content)
             self.lock.withLock { self.best = withActions }
             let budget = HeraldRichPush.mediaBudget - Date().timeIntervalSince(start)
@@ -284,7 +295,9 @@ public enum HeraldRichPush {
     }
 
     /// Downloads to a file (never into memory, so a large body cannot exhaust the extension's memory).
-    static func downloadAttachment(from url: URL, timeout: TimeInterval, session: URLSession) async -> UNNotificationAttachment? {
+    static func downloadAttachment(
+        from url: URL, timeout: TimeInterval, session: URLSession, identifier: String = "herald-image"
+    ) async -> UNNotificationAttachment? {
         var mutableRequest = URLRequest(url: url)
         mutableRequest.timeoutInterval = timeout
         let request = mutableRequest
@@ -305,7 +318,7 @@ public enum HeraldRichPush {
             try fileManager.moveItem(at: file, to: target)
             downloaded = nil
             // The system moves the file into its own store on success.
-            return try UNNotificationAttachment(identifier: "herald-image", url: target)
+            return try UNNotificationAttachment(identifier: identifier, url: target)
         } catch {
             try? fileManager.removeItem(at: dir)
             return nil

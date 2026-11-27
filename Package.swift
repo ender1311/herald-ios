@@ -9,6 +9,8 @@ let package = Package(
         .library(name: "HeraldUI", targets: ["HeraldUI"]),
         // For a Notification Service Extension. Depends on Foundation and UserNotifications only.
         .library(name: "HeraldNotificationService", targets: ["HeraldNotificationService"]),
+        // For a Notification Content Extension that shows push stories. No dependency on HeraldSDK.
+        .library(name: "HeraldPushStory", targets: ["HeraldPushStory"]),
         // For a widget extension: the Live Activity attributes and widget. No dependency on HeraldSDK.
         .library(name: "HeraldLiveActivity", targets: ["HeraldLiveActivity"]),
         // Opt-in geofence monitoring. Kept out of HeraldSDK so apps that don't use it never link CoreLocation.
@@ -18,6 +20,7 @@ let package = Package(
         .target(name: "HeraldSDK", dependencies: ["HeraldLiveActivity"], resources: [.copy("PrivacyInfo.xcprivacy")]),
         .target(name: "HeraldUI", dependencies: ["HeraldSDK"]),
         .target(name: "HeraldNotificationService"),
+        .target(name: "HeraldPushStory", dependencies: ["HeraldNotificationService"]),
         .target(name: "HeraldLiveActivity"),
         .target(name: "HeraldGeofence", dependencies: ["HeraldSDK"]),
         .testTarget(

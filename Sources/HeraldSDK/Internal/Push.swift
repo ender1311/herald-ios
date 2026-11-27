@@ -74,6 +74,8 @@ struct HeraldPushPayload: Equatable {
     static let messageKey = "herald_message_id"
     static let actionsKey = "herald_actions"
     static let maxActions = 3
+    static let storyKey = "herald_story"
+    static let storyPagePrefix = "herald_story_page_"
 
     struct Action: Equatable {
         let id: String
@@ -85,6 +87,9 @@ struct HeraldPushPayload: Equatable {
     let messageId: String?
     let deeplink: URL?
     let actions: [Action]
+    /// A push story's page links, by page as `HeraldStory.pages(in:)` keeps them (https image, non-empty title and
+    /// subtitle, at most 10, none unless 2 remain); a page without a link opens the app with no deep link.
+    let storyLinks: [URL?]
 
     /// Nil when the push is not from Herald (neither a decision id nor a message id), or is a sync push.
     init?(userInfo: [AnyHashable: Any]) {
@@ -94,14 +99,21 @@ struct HeraldPushPayload: Equatable {
         guard decisionId != nil || messageId != nil else { return nil }
         deeplink = Self.nonEmpty(userInfo["deeplink"]).flatMap(URL.init(string:))
         actions = Self.actions(userInfo[Self.actionsKey])
+        storyLinks = Self.storyLinks(userInfo[Self.storyKey])
     }
 
     /// The id interactions are logged under: the message id, else the decision id.
     var interactionId: String { messageId ?? decisionId ?? "" }
 
-    /// The deep link for a tap: the button's own link when it has one, else the push's.
+    /// The deep link for a tap: the button's own link when it has one (or the story page's, for the content
+    /// extension's `herald_story_page_<index>`), else the push's.
     func deeplink(forAction identifier: String?) -> URL? {
-        actions.first { $0.id == identifier }?.deeplink ?? deeplink
+        if let identifier, identifier.hasPrefix(Self.storyPagePrefix),
+            let page = Int(identifier.dropFirst(Self.storyPagePrefix.count)), storyLinks.indices.contains(page)
+        {
+            return storyLinks[page]
+        }
+        return actions.first { $0.id == identifier }?.deeplink ?? deeplink
     }
 
     private static func nonEmpty(_ value: Any?) -> String? {
@@ -109,15 +121,31 @@ struct HeraldPushPayload: Equatable {
         return text
     }
 
-    /// Malformed entries are skipped; at most `maxActions` are kept.
-    static func actions(_ value: Any?) -> [Action] {
+    /// A JSON array of objects, or a JSON string of one; non-objects become empty.
+    private static func objects(_ value: Any?) -> [[String: Any]] {
         var raw = value
         if let text = value as? String, let data = text.data(using: .utf8) {
             raw = try? JSONSerialization.jsonObject(with: data)
         }
-        guard let items = raw as? [Any] else { return [] }
-        let parsed = items.compactMap { item -> Action? in
-            guard let object = item as? [String: Any], let id = nonEmpty(object["id"]), let title = nonEmpty(object["title"])
+        return (raw as? [Any] ?? []).map { $0 as? [String: Any] ?? [:] }
+    }
+
+    /// The same page rules as `HeraldStory.pages(in:)` in HeraldNotificationService (and Android's `parseStory`),
+    /// so a page index from the content extension points at the same page here.
+    static func storyLinks(_ value: Any?) -> [URL?] {
+        let links = objects(value).compactMap { page -> URL?? in
+            guard let image = nonEmpty(page["image_url"]).flatMap(URL.init(string:)), image.scheme?.lowercased() == "https",
+                nonEmpty(page["title"]) != nil, nonEmpty(page["subtitle"]) != nil
+            else { return nil }
+            return .some(nonEmpty(page["deeplink"]).flatMap(URL.init(string:)))
+        }.prefix(10)
+        return links.count >= 2 ? Array(links) : []
+    }
+
+    /// Malformed entries are skipped; at most `maxActions` are kept.
+    static func actions(_ value: Any?) -> [Action] {
+        let parsed = objects(value).compactMap { object -> Action? in
+            guard let id = nonEmpty(object["id"]), let title = nonEmpty(object["title"])
             else { return nil }
             return Action(id: id, title: title, deeplink: nonEmpty(object["deeplink"]).flatMap(URL.init(string:)))
         }
