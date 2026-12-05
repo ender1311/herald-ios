@@ -5,7 +5,8 @@ import Foundation
 /// draws it. Style fields that are nil mean "use the app theme".
 public struct InAppMessage: Sendable, Hashable, Identifiable {
     public enum MessageType: String, Sendable, Hashable, CaseIterable {
-        case slideup, modal, full, html
+        /// `survey`: questions in `content.survey`.
+        case slideup, modal, full, html, survey
     }
 
     public enum SlideFrom: String, Sendable, Hashable {
@@ -57,11 +58,13 @@ public struct InAppMessage: Sendable, Hashable, Identifiable {
         public let videoPosterUrl: URL?
         /// Who made the stock photo or video, for apps that show a credit.
         public let credit: MediaCredit?
+        /// The questions of a `.survey` message.
+        public let survey: InAppSurvey?
 
         public init(
             header: String? = nil, body: String? = nil, imageUrl: URL? = nil, buttons: [Button] = [],
             html: String? = nil, slideFrom: SlideFrom? = nil, dismissAfterSeconds: Double? = nil,
-            videoUrl: URL? = nil, videoPosterUrl: URL? = nil, credit: MediaCredit? = nil
+            videoUrl: URL? = nil, videoPosterUrl: URL? = nil, credit: MediaCredit? = nil, survey: InAppSurvey? = nil
         ) {
             self.header = header
             self.body = body
@@ -73,6 +76,7 @@ public struct InAppMessage: Sendable, Hashable, Identifiable {
             self.videoUrl = videoUrl
             self.videoPosterUrl = videoPosterUrl
             self.credit = credit
+            self.survey = survey
         }
     }
 
@@ -122,6 +126,57 @@ public struct InAppMessage: Sendable, Hashable, Identifiable {
         self.style = style
         self.decisionId = decisionId
     }
+}
+
+/// A survey message's questions (1 to 3). Answers go to Herald with `Herald.shared.logSurveyAnswer`.
+public struct InAppSurvey: Sendable, Hashable {
+    public enum QuestionType: String, Sendable, Hashable, CaseIterable {
+        /// 0 to 10. `nps`: a number; `rating`: 1 to 5 stars, a number; `singleChoice`: one choice, a string;
+        /// `multipleChoice`: an array of choices; `text`: a string; `appRating`: "yes" or "no".
+        case nps, rating, singleChoice = "single_choice", multipleChoice = "multiple_choice", text, appRating = "app_rating"
+    }
+
+    public struct Question: Sendable, Hashable {
+        public let key: String
+        public let type: QuestionType
+        /// `{app}` stands for the app's name.
+        public let prompt: String
+        public let choices: [String]
+
+        public init(key: String, type: QuestionType, prompt: String, choices: [String] = []) {
+            self.key = key
+            self.type = type
+            self.prompt = prompt
+            self.choices = choices
+        }
+    }
+
+    public struct ThankYou: Sendable, Hashable {
+        public let title: String
+        public let body: String?
+
+        public init(title: String, body: String? = nil) {
+            self.title = title
+            self.body = body
+        }
+    }
+
+    /// The campaign the answers belong to.
+    public let id: String
+    /// Names the answers' person attributes: `survey.<key>.<question key>`.
+    public let key: String
+    public let questions: [Question]
+    public let thankYou: ThankYou?
+
+    public init(id: String, key: String, questions: [Question], thankYou: ThankYou? = nil) {
+        self.id = id
+        self.key = key
+        self.questions = questions
+        self.thankYou = thankYou
+    }
+
+    /// The question id an app rating's "No" feedback is sent under.
+    public static func feedbackId(_ question: Question) -> String { "\(question.key)_feedback" }
 }
 
 public enum InAppTrigger: Sendable, Hashable {
@@ -206,6 +261,9 @@ extension InAppMessage: Decodable {
         if type == .html, (content.html ?? "").isEmpty {
             throw DecodingError.dataCorruptedError(forKey: .content, in: c, debugDescription: "html message without html")
         }
+        if type == .survey, content.survey == nil {
+            throw DecodingError.dataCorruptedError(forKey: .content, in: c, debugDescription: "survey message without a usable survey")
+        }
         self.init(
             id: try c.decode(String.self, forKey: .id),
             type: type,
@@ -275,7 +333,7 @@ extension InAppReEligibility: Decodable {
 
 extension InAppMessage.Content: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case header, body, imageUrl, buttons, html, slideFrom, dismissAfterSeconds, videoUrl, videoPosterUrl, credit
+        case header, body, imageUrl, buttons, html, slideFrom, dismissAfterSeconds, videoUrl, videoPosterUrl, credit, survey
     }
 
     public init(from decoder: Decoder) throws {
@@ -291,7 +349,46 @@ extension InAppMessage.Content: Decodable {
             dismissAfterSeconds: c.lenient(Double.self, .dismissAfterSeconds),
             videoUrl: c.lenientURL(.videoUrl),
             videoPosterUrl: c.lenientURL(.videoPosterUrl),
-            credit: c.lenient(MediaCredit.self, .credit)
+            credit: c.lenient(MediaCredit.self, .credit),
+            survey: c.lenient(InAppSurvey.self, .survey)
+        )
+    }
+}
+
+/// Strict: an unknown question type, or a choice question without choices, voids the survey (it can't be shown).
+extension InAppSurvey: Decodable {
+    private enum CodingKeys: String, CodingKey { case id, key, questions, thankYou }
+    private enum QuestionKeys: String, CodingKey { case key, type, prompt, choices }
+    private enum ThankYouKeys: String, CodingKey { case title, body }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var list = try c.nestedUnkeyedContainer(forKey: .questions)
+        var questions: [Question] = []
+        while !list.isAtEnd {
+            let q = try list.nestedContainer(keyedBy: QuestionKeys.self)
+            let rawType = try q.decode(String.self, forKey: .type)
+            guard let type = QuestionType(rawValue: rawType) else {
+                throw DecodingError.dataCorruptedError(forKey: .type, in: q, debugDescription: "Unknown question type \(rawType)")
+            }
+            let choices = try q.decodeIfPresent([String].self, forKey: .choices) ?? []
+            if (type == .singleChoice || type == .multipleChoice) && choices.count < 2 {
+                throw DecodingError.dataCorruptedError(forKey: .choices, in: q, debugDescription: "Choice question without choices")
+            }
+            questions.append(Question(
+                key: try q.decode(String.self, forKey: .key), type: type, prompt: try q.decode(String.self, forKey: .prompt),
+                choices: choices
+            ))
+        }
+        if questions.isEmpty {
+            throw DecodingError.dataCorruptedError(forKey: .questions, in: c, debugDescription: "Survey without questions")
+        }
+        let thanks = try? c.nestedContainer(keyedBy: ThankYouKeys.self, forKey: .thankYou)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            key: try c.decode(String.self, forKey: .key),
+            questions: questions,
+            thankYou: (thanks?.lenient(String.self, .title)).map { ThankYou(title: $0, body: thanks?.lenient(String.self, .body)) }
         )
     }
 }

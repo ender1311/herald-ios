@@ -530,6 +530,18 @@ public final class Herald: Sendable {
         send { core in core.logVideo(messageId: message.id, kind: "in_app", decisionId: message.decisionId, completed: true) }
     }
 
+    /// Only for custom displays (`HeraldUI` logs these): one answer to a survey message's question. Sends
+    /// `survey_answered` (`surveyId`, `questionId`, `answer`) and sets the person attribute
+    /// `survey.<survey key>.<questionId>` to the answer, plus `nps_score` for an NPS question. An app rating's
+    /// feedback goes under `InAppSurvey.feedbackId(question)`.
+    public func logSurveyAnswer(_ message: InAppMessage, questionId: String, answer: HeraldValue) {
+        guard let survey = message.content.survey else { return }
+        track("survey_answered", properties: ["surveyId": .string(survey.id), "questionId": .string(questionId), "answer": answer])
+        var attributes: [String: HeraldValue] = ["survey.\(survey.key).\(questionId)": answer]
+        if survey.questions.first(where: { $0.key == questionId })?.type == .nps { attributes["nps_score"] = answer }
+        setAttributes(attributes)
+    }
+
     /// Debug and preview only: loads the cards and in-app messages of a `GET /api/v1/sdk/messages`
     /// response body (for example the shared `messages.json` fixture) without a server. Nothing is saved
     /// and the next sync replaces them. An unreadable body is logged and ignored.

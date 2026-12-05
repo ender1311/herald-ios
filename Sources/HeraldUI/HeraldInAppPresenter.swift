@@ -171,7 +171,7 @@ struct OverlayHost: View {
         if reduceMotion { return .opacity }
         switch message.type {
         case .slideup: return .move(edge: fromTop ? .top : .bottom).combined(with: .opacity)
-        case .modal: return .opacity.combined(with: .scale(scale: 0.92))
+        case .modal, .survey: return .opacity.combined(with: .scale(scale: 0.92))
         case .full, .html: return .opacity
         }
     }

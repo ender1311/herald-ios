@@ -191,6 +191,7 @@ public struct DefaultInAppMessageView: View {
         case .modal: ModalMessageView(message: message, actions: actions)
         case .full: FullScreenMessageView(message: message, actions: actions)
         case .html: HTMLMessageView(message: message, actions: actions)
+        case .survey: SurveyMessageView(message: message, actions: actions)
         }
     }
 }
