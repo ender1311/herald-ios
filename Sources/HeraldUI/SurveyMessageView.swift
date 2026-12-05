@@ -18,6 +18,7 @@ public struct SurveyMessageView: View {
     @State private var text = ""
     @State private var askingFeedback = false
     @State private var thanking = false
+    @State private var contentHeight: CGFloat = 0
 
     public init(message: InAppMessage, actions: InAppMessageActions) {
         self.message = message
@@ -28,112 +29,142 @@ public struct SurveyMessageView: View {
 
     public var body: some View {
         let colors = MessageColors(style: message.style, theme: theme, colorScheme: colorScheme)
-        let content = VStack(alignment: .leading, spacing: theme.spacing) {
-            if thanking, let thanks = survey.thankYou {
-                Text(thanks.title).font(theme.typography.title).accessibilityAddTraits(.isHeader)
-                if let body = thanks.body { Text(body).font(theme.typography.body) }
-                primary(SurveyStrings.done, colors: colors) { actions.dismiss() }
-            } else if index < survey.questions.count {
-                question(survey.questions[index], colors: colors)
-            }
-        }
-        .foregroundStyle(colors.text)
-        .padding(theme.spacing * 1.5)
-        .padding(.top, max(theme.spacing, 44 - theme.spacing * 0.5))
+        let pad = theme.spacing * 1.5
+        let content = VStack(alignment: .leading, spacing: theme.spacing) { page(colors: colors) }
+            .foregroundStyle(colors.text)
+            .padding(.horizontal, pad)
+            .padding(.bottom, theme.spacing)
         ZStack {
             theme.colors(for: colorScheme).scrim
                 .ignoresSafeArea()
                 .onTapGesture { actions.dismiss() }
                 .accessibilityHidden(true)
-            ZStack(alignment: .topTrailing) {
-                ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView { content }
+            // The progress label shares the close button's row; the answers scroll at large text sizes while the
+            // header and the primary button stay put inside the card.
+            VStack(spacing: 0) {
+                HStack {
+                    if !thanking, survey.questions.count > 1 {
+                        Text(SurveyStrings.progress(index + 1, survey.questions.count))
+                            .font(theme.typography.caption)
+                            .foregroundStyle(colors.text)
+                    }
+                    Spacer(minLength: 0)
+                    CloseButton(tint: colors.text, actions: actions)
                 }
-                CloseButton(tint: colors.text, actions: actions)
+                .padding(.leading, pad)
+                .padding(.trailing, 4)
+                .padding(.top, 4)
+                // As tall as the content, and scrolling once that is more than the card has room for.
+                ScrollView {
+                    content.background(GeometryReader { g in Color.clear.preference(key: ContentHeight.self, value: g.size.height) })
+                }
+                .frame(maxHeight: contentHeight)
+                .onPreferenceChange(ContentHeight.self) { contentHeight = $0 }
+                VStack(spacing: 8) { footer(colors: colors) }
+                    .padding(.horizontal, pad)
+                    .padding(.bottom, pad)
             }
             .frame(maxWidth: 420)
             .background(colors.background)
             .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
-            .padding(theme.spacing * 1.5)
+            .padding(pad)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
         }
     }
 
+    private var current: InAppSurvey.Question? { index < survey.questions.count ? survey.questions[index] : nil }
+
+    /// The scrolling part: the question (or thank-you text) and its answers.
     @ViewBuilder
-    private func question(_ q: InAppSurvey.Question, colors: MessageColors) -> some View {
-        if survey.questions.count > 1 {
-            Text(SurveyStrings.progress(index + 1, survey.questions.count)).font(theme.typography.caption)
-        }
-        Text(askingFeedback ? SurveyStrings.feedbackPrompt : SurveyStrings.withAppName(q.prompt))
-            .font(theme.typography.title)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
-        switch q.type {
-        case .nps:
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
-                ForEach(0...10, id: \.self) { n in choice("\(n)", selected: number == n, colors: colors) { number = n } }
-            }
-            HStack {
-                Text(SurveyStrings.notLikely)
-                Spacer()
-                Text(SurveyStrings.veryLikely)
-            }
-            .font(theme.typography.caption)
-            primary(nextLabel, colors: colors, enabled: number != nil) { answer(q, .number(Double(number ?? 0))) }
-        case .rating:
-            HStack(spacing: 8) {
-                ForEach(1...5, id: \.self) { n in
-                    Button { number = n } label: {
-                        Image(systemName: n <= (number ?? 0) ? "star.fill" : "star")
-                            .font(.title2)
-                            .foregroundStyle(colors.button)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(SurveyStrings.stars(n)))
-                    .accessibilityAddTraits(number == n ? .isSelected : [])
+    private func page(colors: MessageColors) -> some View {
+        if thanking, let thanks = survey.thankYou {
+            Text(SurveyStrings.withAppName(thanks.title)).font(theme.typography.title).accessibilityAddTraits(.isHeader)
+            if let body = thanks.body { Text(SurveyStrings.withAppName(body)).font(theme.typography.body) }
+        } else if let q = current {
+            Text(askingFeedback ? SurveyStrings.feedbackPrompt : SurveyStrings.withAppName(q.prompt))
+                .font(theme.typography.title)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            switch q.type {
+            case .nps:
+                NPSGrid(spacing: 6) {
+                    ForEach(0...10, id: \.self) { n in choice("\(n)", selected: number == n, colors: colors, singleLine: true) { number = n } }
                 }
-            }
-            .frame(maxWidth: .infinity)
-            primary(nextLabel, colors: colors, enabled: number != nil) { answer(q, .number(Double(number ?? 0))) }
-        case .singleChoice, .multipleChoice:
-            ForEach(q.choices, id: \.self) { c in
-                choice(c, selected: picked.contains(c), colors: colors, leading: true) {
-                    if q.type == .singleChoice {
-                        picked = [c]
-                    } else if picked.contains(c) {
-                        picked.remove(c)
-                    } else {
-                        picked.insert(c)
+                HStack {
+                    Text(SurveyStrings.notLikely)
+                    Spacer()
+                    Text(SurveyStrings.veryLikely)
+                }
+                .font(theme.typography.caption)
+            case .rating:
+                HStack(spacing: 8) {
+                    ForEach(1...5, id: \.self) { n in
+                        Button { number = n } label: {
+                            Image(systemName: n <= (number ?? 0) ? "star.fill" : "star")
+                                .font(.title2)
+                                .foregroundStyle(colors.button)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(SurveyStrings.stars(n)))
+                        .accessibilityAddTraits(number == n ? .isSelected : [])
                     }
                 }
-            }
-            primary(nextLabel, colors: colors, enabled: !picked.isEmpty) {
-                // Multiple choice keeps the author's order.
-                let chosen = q.choices.filter(picked.contains)
-                answer(q, q.type == .singleChoice ? .string(chosen.first ?? "") : .array(chosen.map(HeraldValue.string)))
-            }
-        case .text:
-            textBox(colors: colors)
-            primary(nextLabel, colors: colors, enabled: !trimmed.isEmpty) { answer(q, .string(trimmed)) }
-        case .appRating:
-            if askingFeedback {
+                .frame(maxWidth: .infinity)
+            case .singleChoice, .multipleChoice:
+                ForEach(q.choices, id: \.self) { c in
+                    choice(SurveyStrings.withAppName(c), selected: picked.contains(c), colors: colors, leading: true) {
+                        if q.type == .singleChoice {
+                            picked = [c]
+                        } else if picked.contains(c) {
+                            picked.remove(c)
+                        } else {
+                            picked.insert(c)
+                        }
+                    }
+                }
+            case .text:
                 textBox(colors: colors)
-                primary(SurveyStrings.send, colors: colors, enabled: !trimmed.isEmpty) {
-                    Herald.shared.logSurveyAnswer(message, questionId: InAppSurvey.feedbackId(q), answer: .string(trimmed))
-                    finish()
+            case .appRating:
+                if askingFeedback { textBox(colors: colors) }
+            }
+        }
+    }
+
+    /// The pinned buttons under the scrolling part.
+    @ViewBuilder
+    private func footer(colors: MessageColors) -> some View {
+        if thanking {
+            primary(SurveyStrings.done, colors: colors) { actions.dismiss() }
+        } else if let q = current {
+            switch q.type {
+            case .nps, .rating:
+                primary(nextLabel, colors: colors, enabled: number != nil) { answer(q, .number(Double(number ?? 0))) }
+            case .singleChoice, .multipleChoice:
+                primary(nextLabel, colors: colors, enabled: !picked.isEmpty) {
+                    // Multiple choice keeps the author's order.
+                    let chosen = q.choices.filter(picked.contains)
+                    answer(q, q.type == .singleChoice ? .string(chosen.first ?? "") : .array(chosen.map(HeraldValue.string)))
                 }
-            } else {
-                primary(SurveyStrings.yes, colors: colors) {
-                    answer(q, .string("yes"), advance: false)
-                    if let scene = HeraldInAppPresenter.activeScene() { AppStore.requestReview(in: scene) }
-                    finish()
-                }
-                secondary(SurveyStrings.notReally, colors: colors) {
-                    answer(q, .string("no"), advance: false)
-                    askingFeedback = true
+            case .text:
+                primary(nextLabel, colors: colors, enabled: !trimmed.isEmpty) { answer(q, .string(trimmed)) }
+            case .appRating:
+                if askingFeedback {
+                    primary(SurveyStrings.send, colors: colors, enabled: !trimmed.isEmpty) {
+                        Herald.shared.logSurveyAnswer(message, questionId: InAppSurvey.feedbackId(q), answer: .string(trimmed))
+                        finish()
+                    }
+                } else {
+                    primary(SurveyStrings.yes, colors: colors) {
+                        answer(q, .string("yes"), advance: false)
+                        if let scene = HeraldInAppPresenter.activeScene() { AppStore.requestReview(in: scene) }
+                        finish()
+                    }
+                    secondary(SurveyStrings.notReally, colors: colors) {
+                        answer(q, .string("no"), advance: false)
+                        askingFeedback = true
+                    }
                 }
             }
         }
@@ -175,13 +206,21 @@ public struct SurveyMessageView: View {
             .accessibilityLabel(Text(askingFeedback ? SurveyStrings.feedbackPrompt : SurveyStrings.withAppName(survey.questions[index].prompt)))
     }
 
-    private func choice(_ label: String, selected: Bool, colors: MessageColors, leading: Bool = false, tap: @escaping () -> Void) -> some View {
+    private func choice(
+        _ label: String, selected: Bool, colors: MessageColors, leading: Bool = false, singleLine: Bool = false,
+        tap: @escaping () -> Void
+    ) -> some View {
         Button(action: tap) {
             Text(label)
                 .font(theme.typography.body)
+                .lineLimit(singleLine ? 1 : nil)
+                .minimumScaleFactor(singleLine ? 0.6 : 1)
+                .multilineTextAlignment(leading ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: !singleLine)
                 .foregroundStyle(selected ? colors.buttonText : colors.text)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: leading ? .leading : .center)
-                .padding(.horizontal, leading ? 12 : 0)
+                .padding(.vertical, 12)
+                .padding(.horizontal, leading ? 12 : 2)
+                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: singleLine ? .infinity : nil, alignment: leading ? .leading : .center)
                 .background(selected ? colors.button : Color.clear)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? colors.button : colors.text.opacity(0.3)))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -195,22 +234,60 @@ public struct SurveyMessageView: View {
         Button(action: tap) {
             Text(label)
                 .font(theme.typography.button)
-                .foregroundStyle(colors.buttonText)
+                // Disabled: the same fill at 40% with the label at 60%, readable in light and dark.
+                .foregroundStyle(colors.buttonText.opacity(enabled ? 1 : 0.6))
+                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(colors.button)
+                .background(colors.button.opacity(enabled ? 1 : 0.4))
                 .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
     }
 
     private func secondary(_ label: String, colors: MessageColors, tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            Text(label).font(theme.typography.button).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            Text(label).font(theme.typography.button).foregroundStyle(colors.text)
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct ContentHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// The NPS scale: 0–5 on the first row and 6–10 centered under it, every cell the same width and each row as tall as its
+/// tallest cell.
+struct NPSGrid: Layout {
+    var spacing: CGFloat
+
+    private func cell(_ width: CGFloat) -> CGFloat { max(0, (width - spacing * 5) / 6) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let w = cell(width)
+        let rows = [subviews.prefix(6), subviews.dropFirst(6)]
+        let height = rows.map { row in row.map { $0.sizeThatFits(.init(width: w, height: nil)).height }.max() ?? 0 }
+        return CGSize(width: width, height: height.reduce(0, +) + spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = cell(bounds.width)
+        var y = bounds.minY
+        for row in [subviews.prefix(6), subviews.dropFirst(6)] {
+            let h = row.map { $0.sizeThatFits(.init(width: w, height: nil)).height }.max() ?? 0
+            // A short row is centered: half a cell plus half a gap in from each side per missing cell.
+            var x = bounds.minX + CGFloat(6 - row.count) * (w + spacing) / 2
+            for v in row {
+                v.place(at: CGPoint(x: x, y: y), proposal: .init(width: w, height: h))
+                x += w + spacing
+            }
+            y += h + spacing
+        }
     }
 }
 
