@@ -195,6 +195,34 @@
         "style": {},
         "decisionId": null
       }
+    ],
+    "banners": [
+      {
+        "id": "msg_b1",
+        "placement": "home_top",
+        "title": "Spring sale",
+        "body": "20% off Plus this week.",
+        "imageUrl": "https://example.com/spring.webp",
+        "cta": "Shop",
+        "url": "lumen://plus",
+        "expiresAt": null,
+        "decisionId": "dec_3"
+      },
+      {
+        "id": "msg_b2",
+        "placement": "feed_top",
+        "title": null,
+        "body": null,
+        "imageUrl": "https://example.com/challenge.webp",
+        "cta": null,
+        "url": "lumen://challenges",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "decisionId": null
+      },
+      {
+        "id": "msg_b_bad",
+        "title": "No placement"
+      }
     ]
   }
 }

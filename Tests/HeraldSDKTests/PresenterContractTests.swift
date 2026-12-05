@@ -20,7 +20,7 @@ final class PresenterContractTests: XCTestCase {
     private let message = InAppMessage(id: "m1", type: .modal)
 
     func testPresenterThatShowsReportsDisplay() {
-        let bridge = MainActorBridge(store: ContentCardStore())
+        let bridge = MainActorBridge(store: ContentCardStore(), banners: BannerStore())
         let presenter = FakePresenter(accepts: true)
         bridge.presenter = presenter
         XCTAssertEqual(bridge.offer(message, onClose: {}), .display)
@@ -29,7 +29,7 @@ final class PresenterContractTests: XCTestCase {
 
     // A presenter with no active scene returns false: the core must treat it like "no presenter" (stays pending).
     func testPresenterThatCannotShowLeavesMessagePending() {
-        let bridge = MainActorBridge(store: ContentCardStore())
+        let bridge = MainActorBridge(store: ContentCardStore(), banners: BannerStore())
         bridge.presenter = FakePresenter(accepts: false)
         XCTAssertNil(bridge.offer(message, onClose: {}))
     }

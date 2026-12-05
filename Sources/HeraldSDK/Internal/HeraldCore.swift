@@ -4,6 +4,7 @@ import os
 /// Hooks from the core to the main-actor world (card store, in-app delegate and presenter).
 protocol CoreOutput: Sendable {
     func cardsChanged(_ cards: [ContentCard]) async
+    func bannersChanged(_ banners: [Banner]) async
     /// Asks the delegate and hands the message to the presenter. Returns nil when no presenter is set
     /// or the presenter could not show it.
     func offer(_ message: InAppMessage, onClose: @escaping @MainActor @Sendable () -> Void) async
@@ -51,6 +52,10 @@ actor HeraldCore {
     var queuedCount: Int { queue.count }
     private(set) var engine: InAppEngine
     private(set) var cards: [ContentCard] = []
+    private(set) var banners: [Banner] = []
+    /// The last message sync that got an answer; a foreground or flush tick syncs again after `bannerSyncInterval`.
+    private var lastSyncAt: Date?
+    static let bannerSyncInterval: TimeInterval = 30 * 60
     /// Id of the in-app message on screen (or being offered), so a stale `onClose` cannot free the slot.
     private(set) var showingId: String?
 
@@ -130,6 +135,7 @@ actor HeraldCore {
         engine.lastDisplayAt = state.lastDisplayAt
         if let cached = storage.loadMessages(), let payload = try? MessagesPayload.decode(cached) {
             cards = payload.contentCards
+            banners = payload.banners
             engine.messages = payload.inAppMessages
         }
         storage.saveState(state)
@@ -142,6 +148,7 @@ actor HeraldCore {
         let visible = visibleCards()
         scheduleExpiryRefresh(visible)
         await output.cardsChanged(visible)
+        await output.bannersChanged(visibleBanners())
         // A launch only asks for the token; it never changes the push subscription.
         if state.enabled, state.pushToken == nil { restorePushIfAuthorized(resubscribe: false) }
         if state.enabled, remoteCollects, let crashReports {
@@ -283,6 +290,7 @@ actor HeraldCore {
         state.deferredPushSubscription = nil
         storage.saveMessages(nil)
         cards = []
+        banners = []
         engine.messages = []
         publishCards()
     }
@@ -485,10 +493,45 @@ actor HeraldCore {
         return cards.filter { !$0.dismissed && !$0.isExpired(at: date) && !state.dismissedCardIds.contains($0.id) }
     }
 
+    /// Every publish of cards also publishes banners, so they follow the same enable, user and expiry changes.
     private func publishCards() {
         let visible = visibleCards()
+        let banners = visibleBanners()
         scheduleExpiryRefresh(visible)
-        spawn { core in await core.output.cardsChanged(visible) }
+        spawn { core in
+            await core.output.cardsChanged(visible)
+            await core.output.bannersChanged(banners)
+        }
+    }
+
+    // MARK: - Banners
+
+    /// Empty while the SDK is disabled.
+    func visibleBanners() -> [Banner] {
+        guard state.enabled else { return [] }
+        let date = now()
+        return banners.filter { !$0.isExpired(at: date) }
+    }
+
+    /// Logged once per banner per session, however many views show it (the card set: both are Herald message ids).
+    func logBannerImpression(_ banner: Banner) {
+        guard state.enabled else { return }
+        ensureSession()
+        guard !state.impressedCardIds.contains(banner.id),
+            logInteraction(messageId: banner.id, kind: "banner", action: "impression", decisionId: banner.decisionId)
+        else { return }
+        state.impressedCardIds.insert(banner.id)
+        persist()
+    }
+
+    func logBannerClick(_ banner: Banner) {
+        logInteraction(messageId: banner.id, kind: "banner", action: "click", decisionId: banner.decisionId)
+    }
+
+    /// Banners stay fresh while the app is open: a sync when the last one is `bannerSyncInterval` old.
+    func syncIfStale() {
+        guard state.enabled, lastSyncAt.map({ now().timeIntervalSince($0) >= Self.bannerSyncInterval }) ?? false else { return }
+        scheduleSync(thenFire: nil)
     }
 
     /// Republishes when the soonest visible card expires, so an open feed drops it without a sync.
@@ -753,6 +796,7 @@ actor HeraldCore {
             recordLifecycle("$app_foreground")
         }
         startFlushTimer()
+        syncIfStale()
         // Timers do not run while the app is suspended: drop cards that expired meanwhile and reschedule.
         publishCards()
         waitingTooltipIds = []
@@ -788,6 +832,7 @@ actor HeraldCore {
                 try? await Task.sleep(nanoseconds: UInt64(max(interval, 1) * 1_000_000_000))
                 if Task.isCancelled { return }
                 await self?.scheduleFlush()
+                await self?.syncIfStale()
             }
         }
     }
@@ -868,6 +913,7 @@ actor HeraldCore {
         heraldIdMirror.withLock { $0 = nil }
         state.enabled = false
         cards = []
+        banners = []
         engine = InAppEngine(minimumInterval: configuration.inAppMinimumInterval)
         showingId = nil
         failureCount = 0
@@ -1295,6 +1341,7 @@ actor HeraldCore {
             let (data, response) = try await transport.send(request)
             // The user may have changed while the request was in flight: that response is not theirs.
             guard state.userId == userId else { return }
+            if response.statusCode == 304 || (200..<300).contains(response.statusCode) { lastSyncAt = now() }
             switch response.statusCode {
             case 304:
                 Log.debug("Messages unchanged")
@@ -1336,6 +1383,7 @@ actor HeraldCore {
 
     private func apply(_ payload: MessagesPayload) {
         cards = payload.contentCards
+        banners = payload.banners
         engine.messages = payload.inAppMessages
         // Forget local dismissals the server no longer returns.
         let ids = Set(cards.map(\.id))

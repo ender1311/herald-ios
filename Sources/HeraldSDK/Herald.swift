@@ -21,6 +21,8 @@ public final class Herald: Sendable {
 
     /// The current user's content cards.
     public let contentCards: ContentCardStore
+    /// The current user's banners, one per placement.
+    public let banners: BannerStore
 
     /// Synchronous on purpose: a command can never wait on the network, so every call is on disk
     /// before the next one runs.
@@ -42,7 +44,8 @@ public final class Herald: Sendable {
 
     init() {
         contentCards = ContentCardStore()
-        bridge = MainActorBridge(store: contentCards)
+        banners = BannerStore()
+        bridge = MainActorBridge(store: contentCards, banners: banners)
         (stream, commands) = AsyncStream.makeStream(of: Command.self, bufferingPolicy: .bufferingOldest(Self.maxBufferedCalls))
     }
 
@@ -476,6 +479,24 @@ public final class Herald: Sendable {
         send { core in core.logVideo(messageId: card.id, kind: "content_card", decisionId: card.decisionId, completed: true) }
     }
 
+    // MARK: - Banners
+
+    /// The banner for `placement` (such as `"home_top"`), or nil when there is none for this person. Banners sync at
+    /// launch, when a session starts and every 30 minutes while the app is open.
+    @MainActor public func banner(for placement: String) -> Banner? {
+        banners.banner(for: placement)
+    }
+
+    /// Only for custom displays (`BannerView` logs these): the banner was shown. Logged once per banner per session.
+    public func logImpression(_ banner: Banner) {
+        send { core in core.logBannerImpression(banner) }
+    }
+
+    /// Only for custom displays (`BannerView` logs these): the banner was tapped.
+    public func logClick(_ banner: Banner) {
+        send { core in core.logBannerClick(banner) }
+    }
+
     // MARK: - In-app messages
 
     /// Decides whether each triggered message shows now, later or never. Held weakly.
@@ -582,13 +603,19 @@ final class MainActorBridge: CoreOutput {
     var presenter: InAppMessagePresenter?
     var deepLinkHandler: ((URL) -> Bool)?
     private let store: ContentCardStore
+    private let bannerStore: BannerStore
 
-    nonisolated init(store: ContentCardStore) {
+    nonisolated init(store: ContentCardStore, banners: BannerStore) {
         self.store = store
+        bannerStore = banners
     }
 
     func cardsChanged(_ cards: [ContentCard]) {
         store.update(cards)
+    }
+
+    func bannersChanged(_ banners: [Banner]) {
+        bannerStore.update(banners)
     }
 
     func offer(_ message: InAppMessage, onClose: @escaping @MainActor @Sendable () -> Void) -> InAppMessageDisplayChoice? {

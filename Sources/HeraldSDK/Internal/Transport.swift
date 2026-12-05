@@ -98,6 +98,7 @@ struct MessagesPayload {
     var syncedAt: Date?
     var contentCards: [ContentCard]
     var inAppMessages: [InAppMessage]
+    var banners: [Banner] = []
 
     static let empty = MessagesPayload(syncedAt: nil, contentCards: [], inAppMessages: [])
 
@@ -110,14 +111,15 @@ struct MessagesPayload {
     private struct Body: Decodable {
         let payload: MessagesPayload
 
-        private enum CodingKeys: String, CodingKey { case syncedAt, contentCards, inAppMessages }
+        private enum CodingKeys: String, CodingKey { case syncedAt, contentCards, inAppMessages, banners }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             payload = MessagesPayload(
                 syncedAt: c.lenientDate(.syncedAt),
                 contentCards: (c.lenient([Lossy<ContentCard>].self, .contentCards) ?? []).compactMap(\.value),
-                inAppMessages: (c.lenient([Lossy<InAppMessage>].self, .inAppMessages) ?? []).compactMap(\.value)
+                inAppMessages: (c.lenient([Lossy<InAppMessage>].self, .inAppMessages) ?? []).compactMap(\.value),
+                banners: (c.lenient([Lossy<Banner>].self, .banners) ?? []).compactMap(\.value)
             )
         }
     }

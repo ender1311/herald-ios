@@ -146,6 +146,7 @@ struct DeniedPushDeviceInfo: DeviceInfoProvider {
 final class RecordingOutput: CoreOutput {
     private struct State {
         var cards: [[ContentCard]] = []
+        var banners: [[Banner]] = []
         var offered: [InAppMessage] = []
         var onClose: [@MainActor @Sendable () -> Void] = []
         var choice: InAppMessageDisplayChoice? = .display
@@ -156,6 +157,7 @@ final class RecordingOutput: CoreOutput {
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     var lastCards: [ContentCard]? { state.withLock { $0.cards.last } }
+    var lastBanners: [Banner]? { state.withLock { $0.banners.last } }
     var offered: [InAppMessage] { state.withLock { $0.offered } }
     func setChoice(_ choice: InAppMessageDisplayChoice?) { state.withLock { $0.choice = choice } }
     func setRefused(_ ids: Set<String>) { state.withLock { $0.refused = ids } }
@@ -170,6 +172,10 @@ final class RecordingOutput: CoreOutput {
 
     func cardsChanged(_ cards: [ContentCard]) async {
         state.withLock { $0.cards.append(cards) }
+    }
+
+    func bannersChanged(_ banners: [Banner]) async {
+        state.withLock { $0.banners.append(banners) }
     }
 
     func offer(_ message: InAppMessage, onClose: @escaping @MainActor @Sendable () -> Void) async -> InAppMessageDisplayChoice? {
