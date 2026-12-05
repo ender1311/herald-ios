@@ -149,6 +149,8 @@ final class RecordingOutput: CoreOutput {
         var offered: [InAppMessage] = []
         var onClose: [@MainActor @Sendable () -> Void] = []
         var choice: InAppMessageDisplayChoice? = .display
+        /// Messages the presenter can't show now (nil), whatever `choice` is.
+        var refused: Set<String> = []
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -156,6 +158,7 @@ final class RecordingOutput: CoreOutput {
     var lastCards: [ContentCard]? { state.withLock { $0.cards.last } }
     var offered: [InAppMessage] { state.withLock { $0.offered } }
     func setChoice(_ choice: InAppMessageDisplayChoice?) { state.withLock { $0.choice = choice } }
+    func setRefused(_ ids: Set<String>) { state.withLock { $0.refused = ids } }
 
     @MainActor func closeAll() {
         let closers = state.withLock { s -> [@MainActor @Sendable () -> Void] in
@@ -172,6 +175,7 @@ final class RecordingOutput: CoreOutput {
     func offer(_ message: InAppMessage, onClose: @escaping @MainActor @Sendable () -> Void) async -> InAppMessageDisplayChoice? {
         state.withLock { s in
             s.offered.append(message)
+            if s.refused.contains(message.id) { return nil }
             if s.choice == .display { s.onClose.append(onClose) }
             return s.choice
         }

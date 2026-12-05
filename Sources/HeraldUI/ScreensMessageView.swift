@@ -1,6 +1,7 @@
 #if os(iOS)
 import HeraldSDK
 import SwiftUI
+import UserNotifications
 
 /// Onboarding screens: full-screen pages swiped in order, with progress dots and an optional Skip. Sends
 /// `screens_viewed` (`messageId`, `page`, 1-based) the first time each page shows, `screens_button_tapped`
@@ -13,6 +14,7 @@ public struct ScreensMessageView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var page = 0
     @State private var viewed: Set<Int> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(message: InAppMessage, actions: InAppMessageActions) {
         self.message = message
@@ -116,7 +118,13 @@ public struct ScreensMessageView: View {
             finish(completed: last)
         case .pushPermission:
             Task { @MainActor in
-                _ = await Herald.shared.requestPushAuthorization()
+                // Once denied, iOS never prompts again: the app's notification settings are the only way back.
+                if await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied,
+                    let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    await UIApplication.shared.open(url)
+                } else {
+                    _ = await Herald.shared.requestPushAuthorization()
+                }
                 advance(from: index)
             }
         }
@@ -126,7 +134,7 @@ public struct ScreensMessageView: View {
         if index == screens.pages.count - 1 {
             finish(completed: true)
         } else {
-            withAnimation { page = index + 1 }
+            withAnimation(reduceMotion ? nil : .default) { page = index + 1 }
         }
     }
 

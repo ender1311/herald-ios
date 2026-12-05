@@ -106,6 +106,11 @@ final class OverlaySession {
         }
 
         finish = { [weak self] in self?.close() }
+        if message.type == .tooltip, let anchor = message.content.tooltipAnchor {
+            // A tap on the anchored view closes the tooltip and reaches the app.
+            window.anchorFrame = TooltipAnchors.frame(anchor)
+            window.onAnchorTouch = { actions.dismiss() }
+        }
         // A scene torn down with the message up: remove it without logging, so the next one can show.
         disconnectObserver = NotificationCenter.default.addObserver(
             forName: UIScene.didDisconnectNotification, object: scene, queue: .main
@@ -153,8 +158,15 @@ final class OverlayModel: ObservableObject {
 final class OverlayWindow: UIWindow {
     var passthrough = false
     weak var hitRegion: OverlayModel?
+    /// A tooltip's anchor: touches there dismiss the tooltip and pass through to the app.
+    var anchorFrame: CGRect?
+    var onAnchorTouch: (() -> Void)?
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let anchorFrame, anchorFrame.contains(point) {
+            onAnchorTouch?()
+            return nil
+        }
         if passthrough, let region = hitRegion, !region.bannerFrame.contains(point) {
             return nil
         }

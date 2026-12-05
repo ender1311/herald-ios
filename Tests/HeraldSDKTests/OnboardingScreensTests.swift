@@ -48,3 +48,53 @@ final class OnboardingScreensTests: XCTestCase {
         XCTAssertEqual(message.content.header, "Log it")
     }
 }
+
+/// A tooltip waiting for its anchor never holds up other in-app messages.
+final class WaitingTooltipTests: XCTestCase {
+    private let messages = Data(#"""
+    {"data":{"syncedAt":"2026-12-05T00:00:00.000Z","contentCards":[],"inAppMessages":[
+    {"id":"tip","type":"tooltip","priority":5,"trigger":{"type":"event","event":"home_opened"},"reEligibility":{"mode":"once"},
+     "content":{"header":"Log it","body":null,"imageUrl":null,"buttons":[],"tooltip":{"anchor":"log-workout"}}},
+    {"id":"modal","type":"modal","priority":1,"trigger":{"type":"event","event":"workout_completed"},"reEligibility":{"mode":"once"},
+     "content":{"header":"Nice work","body":null,"imageUrl":null,"buttons":[]}}]}}
+    """#.utf8)
+
+    private func waitUntil(_ condition: () async -> Bool) async {
+        for _ in 0..<2000 where !(await condition()) { await Task.yield() }
+    }
+
+    func testAWaitingTooltipDoesNotStopAModalAndShowsWhenItsAnchorArrives() async throws {
+        let harness = CoreHarness()
+        let core = harness.makeCore()
+        await core.appDidBecomeActive()
+        await core.drain()
+        harness.transport.enqueueMessages(FakeResponse(status: 200, headers: [:], body: messages))
+        await core.syncMessages()
+        harness.output.setRefused(["tip"])
+
+        await core.track("home_opened", properties: [:])
+        await core.drain()
+        XCTAssertEqual(harness.output.offered.map(\.id), ["tip"])
+        let waiting = await core.waitingTooltipIds
+        XCTAssertEqual(waiting, ["tip"])
+
+        // The higher-priority tooltip is still pending but skipped: the modal shows.
+        harness.clock.advance(60)
+        await core.track("workout_completed", properties: [:])
+        await core.drain()
+        XCTAssertEqual(harness.output.offered.map(\.id), ["tip", "modal"])
+        await harness.output.closeAll()
+        await waitUntil { await core.showingId == nil }
+        await core.drain()
+        XCTAssertEqual(harness.output.offered.map(\.id), ["tip", "modal"], "closing the modal doesn't re-offer the waiting tooltip")
+
+        // registerAnchor calls showNext(): the tooltip is offered again and shows.
+        harness.output.setRefused([])
+        await core.showNext()
+        await core.drain()
+        await waitUntil { harness.output.offered.count == 3 }
+        XCTAssertEqual(harness.output.offered.map(\.id), ["tip", "modal", "tip"])
+        let pending = await core.state.pendingMessageIds
+        XCTAssertEqual(pending, [])
+    }
+}

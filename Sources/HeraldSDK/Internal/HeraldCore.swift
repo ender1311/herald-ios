@@ -68,6 +68,9 @@ actor HeraldCore {
     /// The server refused the app key: nothing is sent (and nothing dropped) until the next launch.
     private(set) var appKeyRejected = false
     private(set) var isForeground = false
+    /// Tooltips the presenter refused (their anchor isn't on screen): skipped so other pending messages can show, and
+    /// offered again on `showNext()` (which `registerAnchor` calls) or the next activation.
+    private(set) var waitingTooltipIds: Set<String> = []
     /// No state on disk at launch: the first launch of this install.
     private let isFreshInstall: Bool
     /// `$app_opened` waits for this launch's first foreground; a push tap seen before it sets `from_push`.
@@ -537,6 +540,7 @@ actor HeraldCore {
     /// Shows the next pending message (including ones the delegate deferred with `.later`), ignoring
     /// the minimum interval.
     func showNext() {
+        waitingTooltipIds = []
         showPendingIfPossible(ignoringInterval: true)
     }
 
@@ -553,7 +557,8 @@ actor HeraldCore {
             return !engine.isEligible(message, now: date)
         }
         if state.pendingMessageIds != before { persist() }
-        guard let message = engine.nextPending(state.pendingMessageIds, now: date) else { return }
+        guard let message = engine.nextPending(state.pendingMessageIds.filter { !waitingTooltipIds.contains($0) }, now: date)
+        else { return }
         let remaining = engine.intervalRemaining(now: date)
         if !ignoringInterval, remaining > 0 {
             scheduleIntervalRetry(after: remaining)
@@ -602,7 +607,12 @@ actor HeraldCore {
         case .later, nil:
             // Stays pending; retried on the next trigger, activation, close, presenter change or showNext().
             if choice == nil { Log.info("In-app message \(messageId) not shown (no presenter or no active scene); stays pending") }
+            let waitsForAnchor = choice == nil && message.type == .tooltip && stillOnScreen
             releaseSlot(messageId)
+            if waitsForAnchor {
+                waitingTooltipIds.insert(messageId)
+                showPendingIfPossible()
+            }
         }
     }
 
@@ -745,6 +755,7 @@ actor HeraldCore {
         startFlushTimer()
         // Timers do not run while the app is suspended: drop cards that expired meanwhile and reschedule.
         publishCards()
+        waitingTooltipIds = []
         showPendingIfPossible()
     }
 
