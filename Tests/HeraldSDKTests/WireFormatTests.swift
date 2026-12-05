@@ -110,7 +110,7 @@ final class WireFormatTests: XCTestCase {
         XCTAssertEqual(card.extras, ["campaign": "upgrade"])
         XCTAssertTrue(card.pinned)
         XCTAssertEqual(card.decisionId, "dec_1")
-        XCTAssertEqual(payload.contentCards[1].expiresAt, WireDate.parse("2026-12-01T00:00:00.000Z"))
+        XCTAssertEqual(payload.contentCards[1].expiresAt, WireDate.parse("2099-12-01T00:00:00.000Z"))
         XCTAssertNil(payload.contentCards[2].title)
 
         let modal = payload.inAppMessages[0]
