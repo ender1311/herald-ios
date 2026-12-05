@@ -34,8 +34,8 @@ enum TooltipAnchors {
     }
 }
 
-/// A small bubble pointing at the app's registered anchor view: below it when the anchor is in the top half of the
-/// screen, above it otherwise. Title, body and one button (Got it when the message has none). Tapping outside the
+/// A small bubble pointing at the app's registered anchor view: below it when it fits there (or there is more room
+/// below), else above. Title, body and one button (Got it when the message has none). Tapping outside the
 /// bubble dismisses.
 public struct TooltipMessageView: View {
     let message: InAppMessage
@@ -47,6 +47,10 @@ public struct TooltipMessageView: View {
         self.message = message
         self.actions = actions
     }
+
+    @State private var bubbleHeight: CGFloat = 0
+
+    private static let arrowHeight: CGFloat = 8
 
     public var body: some View {
         let colors = MessageColors(style: message.style, theme: theme, colorScheme: colorScheme)
@@ -62,33 +66,46 @@ public struct TooltipMessageView: View {
         .ignoresSafeArea()
     }
 
+    /// The bubble 8 pt from the anchor, the arrow filling that gap: below the anchor when there is room, else above.
     private func placed(_ anchor: CGRect, in size: CGSize, colors: MessageColors) -> some View {
-        let below = anchor.midY < size.height / 2
+        let gap = Self.arrowHeight
+        let roomBelow = size.height - anchor.maxY - gap - 24
+        let roomAbove = anchor.minY - gap - 24
+        let below = bubbleHeight <= roomBelow || roomBelow >= roomAbove
+        let room = max(120, below ? roomBelow : roomAbove)
+        let height = min(bubbleHeight, room)
         let width = min(300, size.width - theme.spacing * 2)
         let left = min(max(anchor.midX - width / 2, theme.spacing), size.width - width - theme.spacing)
-        let tip = min(max(anchor.midX - left, 16), width - 16)
-        return ZStack(alignment: below ? .topLeading : .bottomLeading) {
+        let tip = min(max(anchor.midX - left, colors.cornerRadius + 10), width - colors.cornerRadius - 10)
+        let light = !(theme.darkMode ?? (colorScheme == .dark))
+        let shape = TooltipShape(tipX: tip, up: below, arrow: gap, radius: colors.cornerRadius)
+        return ZStack(alignment: .topLeading) {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { actions.dismiss() }
                 .accessibilityHidden(true)
-            VStack(spacing: 0) {
-                if below { arrow(colors, up: true, at: tip) }
-                // Scrolls when large text makes it taller than the room beside the anchor.
-                ViewThatFits(in: .vertical) {
-                    bubble(colors)
-                    ScrollView { bubble(colors) }
-                }
-                .frame(maxHeight: max(120, below ? size.height - anchor.maxY - 24 : anchor.minY - 24))
-                if !below { arrow(colors, up: false, at: tip) }
-            }
-            .frame(width: width)
-            .padding(.leading, left)
-            .padding(below ? .top : .bottom, below ? anchor.maxY + 4 : size.height - anchor.minY + 4)
+            // Measures the bubble at its natural height, so it can be placed and, at large text, scroll.
+            content(colors)
+                .frame(width: width)
+                .fixedSize(horizontal: false, vertical: true)
+                .hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bubbleHeight = $0 }
+                .accessibilityHidden(true)
+            ScrollView { content(colors) }
+                .scrollDisabled(bubbleHeight <= room)
+                .frame(width: width, height: height)
+                .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
+                .padding(below ? .top : .bottom, gap)
+                .background(shape.fill(colors.background).shadow(color: .black.opacity(0.18), radius: 6, y: 2))
+                .overlay(shape.stroke(Color.black.opacity(light ? 0.12 : 0), lineWidth: 1 / UIScreen.main.scale))
+                .offset(x: left, y: below ? anchor.maxY : anchor.minY - gap - height)
+                .opacity(bubbleHeight > 0 ? 1 : 0)
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(.escape) { actions.dismiss() }
         }
     }
 
-    private func bubble(_ colors: MessageColors) -> some View {
+    private func content(_ colors: MessageColors) -> some View {
         let button = message.content.buttons.first
         return VStack(alignment: .leading, spacing: 8) {
             MessageText(message: message, colors: colors, alignment: .leading)
@@ -98,8 +115,9 @@ public struct TooltipMessageView: View {
                 Text(button?.text ?? ScreensStrings.gotIt)
                     .font(theme.typography.button)
                     .foregroundStyle(colors.buttonText)
+                    .padding(.horizontal, max(12, theme.spacing))
+                    .padding(.vertical, 10)
                     .frame(minWidth: 44, minHeight: 44)
-                    .padding(.horizontal, theme.spacing)
                     .background(colors.button)
                     .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
                     .contentShape(Rectangle())
@@ -107,25 +125,38 @@ public struct TooltipMessageView: View {
             .buttonStyle(.plain)
         }
         .padding(theme.spacing)
-        .background(colors.background)
-        .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
-        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(.escape) { actions.dismiss() }
-    }
-
-    private func arrow(_ colors: MessageColors, up: Bool, at x: CGFloat) -> some View {
-        Path { p in
-            p.move(to: CGPoint(x: 0, y: up ? 8 : 0))
-            p.addLine(to: CGPoint(x: 8, y: up ? 0 : 8))
-            p.addLine(to: CGPoint(x: 16, y: up ? 8 : 0))
-            p.closeSubpath()
-        }
-        .fill(colors.background)
-        .frame(width: 16, height: 8)
-        .offset(x: x - 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityHidden(true)
+    }
+}
+
+/// The bubble and its arrow as one outline, so fill, hairline and shadow read as one piece.
+struct TooltipShape: Shape {
+    let tipX: CGFloat
+    let up: Bool
+    let arrow: CGFloat
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let body = CGRect(x: rect.minX, y: rect.minY + (up ? arrow : 0), width: rect.width, height: rect.height - arrow)
+        let r = min(radius, body.height / 2, body.width / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: body.minX + r, y: body.minY))
+        if up {
+            p.addLine(to: CGPoint(x: tipX - arrow, y: body.minY))
+            p.addLine(to: CGPoint(x: tipX, y: rect.minY))
+            p.addLine(to: CGPoint(x: tipX + arrow, y: body.minY))
+        }
+        p.addArc(tangent1End: CGPoint(x: body.maxX, y: body.minY), tangent2End: CGPoint(x: body.maxX, y: body.maxY), radius: r)
+        p.addArc(tangent1End: CGPoint(x: body.maxX, y: body.maxY), tangent2End: CGPoint(x: body.minX, y: body.maxY), radius: r)
+        if !up {
+            p.addLine(to: CGPoint(x: tipX + arrow, y: body.maxY))
+            p.addLine(to: CGPoint(x: tipX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: tipX - arrow, y: body.maxY))
+        }
+        p.addArc(tangent1End: CGPoint(x: body.minX, y: body.maxY), tangent2End: CGPoint(x: body.minX, y: body.minY), radius: r)
+        p.addArc(tangent1End: CGPoint(x: body.minX, y: body.minY), tangent2End: CGPoint(x: body.maxX, y: body.minY), radius: r)
+        p.closeSubpath()
+        return p
     }
 }
 #endif

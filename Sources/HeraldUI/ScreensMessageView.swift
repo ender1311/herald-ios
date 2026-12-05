@@ -26,36 +26,44 @@ public struct ScreensMessageView: View {
     public var body: some View {
         let colors = MessageColors(style: message.style, theme: theme, colorScheme: colorScheme)
         let pages = screens.pages
-        ZStack(alignment: .topTrailing) {
-            colors.background.ignoresSafeArea()
-            VStack(spacing: theme.spacing) {
-                TabView(selection: $page) {
-                    ForEach(pages.indices, id: \.self) { i in
-                        pageView(pages[i], index: i, colors: colors).tag(i)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                if pages.count > 1 {
-                    HStack(spacing: 8) {
+        GeometryReader { geo in
+            ZStack(alignment: .topTrailing) {
+                colors.background
+                VStack(spacing: 0) {
+                    TabView(selection: $page) {
                         ForEach(pages.indices, id: \.self) { i in
-                            Circle().fill(colors.text.opacity(i == page ? 1 : 0.25)).frame(width: 8, height: 8)
+                            pageView(pages[i], index: i, colors: colors, safeTop: geo.safeAreaInsets.top).tag(i)
                         }
                     }
-                    .padding(.bottom, theme.spacing)
-                    .accessibilityHidden(true)
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .ignoresSafeArea(edges: .top)
+                    if pages.count > 1 {
+                        HStack(spacing: 8) {
+                            ForEach(pages.indices, id: \.self) { i in
+                                Circle().fill(colors.text.opacity(i == page ? 1 : 0.25)).frame(width: 8, height: 8)
+                            }
+                        }
+                        .padding(.top, theme.spacing / 2)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .padding(.bottom, max(geo.safeAreaInsets.bottom, theme.spacing))
+                // Skip leaves with the last page: there, the page's own buttons end the flow.
+                if screens.skippable, page < pages.count - 1 {
+                    Button { actions.dismiss() } label: {
+                        Text(ScreensStrings.skip)
+                            .font(theme.typography.button)
+                            // White on the image's top gradient, the text color on a plain page.
+                            .foregroundStyle(pages[page].imageUrl == nil ? colors.text : .white)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .padding(.horizontal, theme.spacing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, geo.safeAreaInsets.top)
                 }
             }
-            if screens.skippable {
-                Button { actions.dismiss() } label: {
-                    Text(ScreensStrings.skip)
-                        .font(theme.typography.button)
-                        .foregroundStyle(colors.text)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .padding(.horizontal, theme.spacing)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+            .ignoresSafeArea()
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -66,35 +74,51 @@ public struct ScreensMessageView: View {
         }
     }
 
-    private func pageView(_ p: InAppScreens.Page, index: Int, colors: MessageColors) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: theme.spacing) {
-                if let url = p.imageUrl { HeraldImage(url: url, aspectRatio: 4 / 3) }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(p.title).font(theme.typography.title).accessibilityAddTraits(.isHeader)
-                    if let body = p.body { Text(body).font(theme.typography.body) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, theme.spacing * 1.5)
-                .accessibilityElement(children: .combine)
-                .accessibilityHint(screens.pages.count > 1 ? Text(ScreensStrings.progress(index + 1, screens.pages.count)) : Text(""))
-                VStack(spacing: 8) {
-                    ForEach(Array(p.buttons.enumerated()), id: \.element.id) { k, button in
-                        Button { tap(button, page: index) } label: {
-                            Text(button.text)
-                                .font(theme.typography.button)
-                                .foregroundStyle(k == 0 ? colors.buttonText : colors.text)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(k == 0 ? colors.button : Color.clear)
-                                .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+    /// The image full-bleed to the top edge (a soft dark gradient keeps Skip and the status bar readable), then the
+    /// title and body (scrolling at large text), and the buttons pinned at the bottom above the dots.
+    private func pageView(_ p: InAppScreens.Page, index: Int, colors: MessageColors, safeTop: CGFloat) -> some View {
+        VStack(spacing: theme.spacing) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: theme.spacing) {
+                    if let url = p.imageUrl {
+                        HeraldImage(url: url, aspectRatio: 4 / 3)
+                            .overlay(alignment: .top) {
+                                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: safeTop + 64)
+                                    .accessibilityHidden(true)
+                            }
                     }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(p.title).font(theme.typography.title).accessibilityAddTraits(.isHeader)
+                        if let body = p.body { Text(body).font(theme.typography.body) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, theme.spacing * 1.5)
+                    .padding(.top, p.imageUrl == nil ? safeTop + 56 : 0)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint(screens.pages.count > 1 ? Text(ScreensStrings.progress(index + 1, screens.pages.count)) : Text(""))
                 }
-                .padding(.horizontal, theme.spacing * 1.5)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.top, p.imageUrl == nil ? 56 : 0)
+            // The image runs under the status bar; `safeTop` keeps a plain page's title below it.
+            .ignoresSafeArea(edges: .top)
+            VStack(spacing: 8) {
+                ForEach(Array(p.buttons.enumerated()), id: \.element.id) { k, button in
+                    Button { tap(button, page: index) } label: {
+                        Text(button.text)
+                            .font(theme.typography.button)
+                            .foregroundStyle(k == 0 ? colors.buttonText : colors.text)
+                            .padding(.horizontal, theme.spacing)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(k == 0 ? colors.button : Color.clear)
+                            .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, theme.spacing * 1.5)
         }
         .foregroundStyle(colors.text)
     }
