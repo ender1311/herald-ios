@@ -46,18 +46,13 @@ public struct BannerView: View {
 
 /// Herald's default banner layout: the image alone when there is no text, else a leading square image, the title and
 /// body, and a trailing button. A button when the banner has a url.
-public struct BannerContentView: View {
+struct BannerContentView: View {
     let banner: Banner
     let onClick: () -> Void
     @Environment(\.heraldTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
-    public init(banner: Banner, onClick: @escaping () -> Void) {
-        self.banner = banner
-        self.onClick = onClick
-    }
-
-    public var body: some View {
+    var body: some View {
         let colors = theme.colors(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
         let framed = content(colors)
