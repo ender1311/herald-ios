@@ -39,8 +39,8 @@ public struct HeraldPreferences: Sendable, Equatable, Decodable {
 public enum HeraldPreferencesError: Error, Equatable {
     /// `configure` hasn't run, or too many calls are waiting.
     case notConfigured
-    /// No user: call `identify(userId:)` (and `setUserToken` when the app verifies identity) first.
+    /// No user. Call identify and setUserToken first; the app must use identity verification.
     case notIdentified
-    /// Herald answered with this HTTP status (400: unknown category or channel; 401: missing or wrong user token).
+    /// Herald answered with this HTTP status (400: unknown category or channel; 401: missing or wrong user token, or identity verification is off).
     case http(Int)
 }
