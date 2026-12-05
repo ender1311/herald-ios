@@ -1115,6 +1115,33 @@ actor HeraldCore {
         return userId == state.userId ? state.userToken : state.pendingTokens[userId]
     }
 
+    // MARK: - Preferences
+
+    struct PreferenceChange: Sendable {
+        let category: String
+        let channel: String
+        let enabled: Bool
+    }
+
+    /// GET (no change) or PUT one change on `/api/v1/sdk/preferences` for the current user; the response body.
+    func preferences(_ change: PreferenceChange?) async throws -> Data {
+        guard let userId = state.userId else { throw HeraldPreferencesError.notIdentified }
+        var request: URLRequest
+        if let change {
+            request = makeRequest(path: "api/v1/sdk/preferences", userId: userId)
+            request.httpMethod = "PUT"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let item: [String: Any] = ["category": change.category, "channel": change.channel, "enabled": change.enabled]
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["userId": userId, "preferences": [item]])
+        } else {
+            request = makeRequest(path: "api/v1/sdk/preferences", userId: userId, query: [URLQueryItem(name: "userId", value: userId)])
+            request.httpMethod = "GET"
+        }
+        let (data, response) = try await transport.send(request)
+        guard (200..<300).contains(response.statusCode) else { throw HeraldPreferencesError.http(response.statusCode) }
+        return data
+    }
+
     private func makeRequest(path: String, userId: String?, query: [URLQueryItem] = []) -> URLRequest {
         var components = URLComponents(url: configuration.endpoint.appendingPathComponent(path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }

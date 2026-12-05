@@ -53,6 +53,7 @@ final class FakeTransport: HeraldTransport {
         var messageResponses: [FakeResponse] = []
         var diagnosticsResponses: [Result<FakeResponse, URLError>] = []
         var configResponses: [Result<FakeResponse, URLError>] = []
+        var preferenceResponses: [FakeResponse] = []
         var batchDelayNanoseconds: UInt64 = 0
     }
 
@@ -66,6 +67,8 @@ final class FakeTransport: HeraldTransport {
     func enqueueBatch(_ response: FakeResponse) { state.withLock { $0.batchResponses.append(.success(response)) } }
     func enqueueBatchError(_ error: URLError) { state.withLock { $0.batchResponses.append(.failure(error)) } }
     func enqueueMessages(_ response: FakeResponse) { state.withLock { $0.messageResponses.append(response) } }
+    var preferenceRequests: [URLRequest] { requests.filter { $0.url?.path.hasSuffix("/sdk/preferences") == true } }
+    func enqueuePreferences(_ response: FakeResponse) { state.withLock { $0.preferenceResponses.append(response) } }
     var configRequests: [URLRequest] { requests.filter { $0.url?.path.hasSuffix("/sdk/config") == true } }
     func enqueueConfig(_ response: FakeResponse) { state.withLock { $0.configResponses.append(.success(response)) } }
     func enqueueConfigError(_ error: URLError) { state.withLock { $0.configResponses.append(.failure(error)) } }
@@ -81,8 +84,12 @@ final class FakeTransport: HeraldTransport {
         let isBatch = request.url?.path.hasSuffix("/sdk/batch") == true
         let isDiagnostics = request.url?.path.hasSuffix("/sdk/diagnostics") == true
         let isConfig = request.url?.path.hasSuffix("/sdk/config") == true
+        let isPreferences = request.url?.path.hasSuffix("/sdk/preferences") == true
         let result: Result<FakeResponse, URLError> = state.withLock { s in
             s.requests.append(request)
+            if isPreferences {
+                return .success(s.preferenceResponses.isEmpty ? FakeResponse(status: 200, body: Data(#"{"data":{}}"#.utf8)) : s.preferenceResponses.removeFirst())
+            }
             if isConfig {
                 return s.configResponses.isEmpty
                     ? .success(FakeResponse(status: 304))

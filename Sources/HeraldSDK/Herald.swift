@@ -198,6 +198,32 @@ public final class Herald: Sendable {
         setAttributes(["$latitude": .number(latitude), "$longitude": .number(longitude)])
     }
 
+    // MARK: - Preferences
+
+    /// The signed-in person's message preferences, for an in-app preference screen. Throws
+    /// `HeraldPreferencesError.notIdentified` before `identify(userId:)`.
+    public func getPreferences() async throws -> HeraldPreferences {
+        try HeraldPreferences.decode(try await preferences(nil))
+    }
+
+    /// Turns a category on or off on a channel for the signed-in person. `category` is a key from
+    /// `getPreferences()` or "*" (every category); `channel` is "push", "email", "sms" or "*" (every channel).
+    /// Herald never sends a category on a channel the person turned off (transactional messages always go).
+    public func setPreference(category: String, channel: String, enabled: Bool) async throws {
+        _ = try await preferences(HeraldCore.PreferenceChange(category: category, channel: channel, enabled: enabled))
+    }
+
+    private func preferences(_ change: HeraldCore.PreferenceChange?) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            let sent = send { core in
+                Task {
+                    do { continuation.resume(returning: try await core.preferences(change)) } catch { continuation.resume(throwing: error) }
+                }
+            }
+            if !sent { continuation.resume(throwing: HeraldPreferencesError.notConfigured) }
+        }
+    }
+
     // MARK: - Data control
 
     /// Sends queued events now (subject to any server-requested retry delay).
