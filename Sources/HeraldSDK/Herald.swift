@@ -145,7 +145,7 @@ public final class Herald: Sendable {
 
     // MARK: - Experiences
 
-    /// The signed-in person's value for an experience set up in the Herald console (for example "onboarding_flow"),
+    /// The person's value for an experience set up in the Herald console (for example "onboarding_flow"),
     /// from the last sync, so it works offline. Nil before the first sync, for an unknown key, and for people who aren't
     /// signed in (unless a winner was made the default): keep your app's own default then. Reading a value reports
     /// `experience_viewed` once per session, so only people who saw a variant count toward its results.

@@ -144,8 +144,8 @@ actor HeraldCore {
             cards = payload.contentCards
             banners = payload.banners
             engine.messages = payload.inAppMessages
-            experiencesMirror.withLock { $0 = payload.experiences }
         }
+        experiencesMirror.withLock { [experiences = state.experiences] in $0 = experiences }
         storage.saveState(state)
         heraldIdMirror.withLock { [id = state.heraldId] in $0 = id }
     }
@@ -300,6 +300,7 @@ actor HeraldCore {
         cards = []
         banners = []
         engine.messages = []
+        state.experiences = [:]
         experiencesMirror.withLock { $0 = [:] }
         publishCards()
     }
@@ -1408,7 +1409,12 @@ actor HeraldCore {
         cards = payload.contentCards
         banners = payload.banners
         engine.messages = payload.inAppMessages
-        experiencesMirror.withLock { $0 = payload.experiences }
+        // Only a body that carries `experiences` replaces them; one without (older server) keeps the cached values.
+        if let experiences = payload.experiences, experiences != state.experiences {
+            state.experiences = experiences
+            experiencesMirror.withLock { $0 = experiences }
+            persist()
+        }
         // Forget local dismissals the server no longer returns.
         let ids = Set(cards.map(\.id))
         state.dismissedCardIds = state.dismissedCardIds.filter { ids.contains($0) }

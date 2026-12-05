@@ -99,8 +99,9 @@ struct MessagesPayload {
     var contentCards: [ContentCard]
     var inAppMessages: [InAppMessage]
     var banners: [Banner] = []
-    /// Experience key → the person's variant; a malformed entry is skipped.
-    var experiences: [String: ExperienceVariant] = [:]
+    /// Experience key → the person's variant; a malformed entry is skipped. Nil when the body has no `experiences`
+    /// (an older server or the TypeScript route): the cached values stay.
+    var experiences: [String: ExperienceVariant]?
 
     static let empty = MessagesPayload(syncedAt: nil, contentCards: [], inAppMessages: [])
 
@@ -122,14 +123,14 @@ struct MessagesPayload {
                 contentCards: (c.lenient([Lossy<ContentCard>].self, .contentCards) ?? []).compactMap(\.value),
                 inAppMessages: (c.lenient([Lossy<InAppMessage>].self, .inAppMessages) ?? []).compactMap(\.value),
                 banners: (c.lenient([Lossy<Banner>].self, .banners) ?? []).compactMap(\.value),
-                experiences: (c.lenient([String: Lossy<ExperienceVariant>].self, .experiences) ?? [:]).compactMapValues(\.value)
+                experiences: c.lenient([String: Lossy<ExperienceVariant>].self, .experiences)?.compactMapValues(\.value)
             )
         }
     }
 }
 
 /// One experience as the server assigned it: `{ "variant": "B", "value": { … } }`.
-struct ExperienceVariant: Decodable, Equatable, Sendable {
+struct ExperienceVariant: Codable, Equatable, Sendable {
     let variant: String
     let value: [String: HeraldValue]
 }

@@ -11,12 +11,12 @@ final class ExperiencesTests: XCTestCase {
 
     func testDecodesValidEntriesAndSkipsMalformedOnes() throws {
         let payload = try MessagesPayload.decode(fixtureData("messages-experiences"))
-        XCTAssertEqual(payload.experiences.keys.sorted(), ["onboarding_flow", "paywall_layout"])
-        XCTAssertEqual(payload.experiences["onboarding_flow"], ExperienceVariant(
+        XCTAssertEqual(payload.experiences?.keys.sorted(), ["onboarding_flow", "paywall_layout"])
+        XCTAssertEqual(payload.experiences?["onboarding_flow"], ExperienceVariant(
             variant: "B", value: ["steps": 1, "skippable": true, "title": "Welcome"]))
-        XCTAssertEqual(payload.experiences["paywall_layout"]?.value, [:])
-        // A body without experiences (an older server) decodes to none.
-        XCTAssertEqual(try MessagesPayload.decode(fixtureData("messages")).experiences, [:])
+        XCTAssertEqual(payload.experiences?["paywall_layout"]?.value, [:])
+        // A body without experiences (an older server, the TypeScript route) has none to apply.
+        XCTAssertNil(try MessagesPayload.decode(fixtureData("messages")).experiences)
     }
 
     func testNilBeforeSyncThenCachedForOfflineAndClearedOnReset() async throws {
@@ -33,6 +33,23 @@ final class ExperiencesTests: XCTestCase {
 
         await relaunched.reset()
         XCTAssertEqual(relaunched.experiencesMirror.withLock { $0 }, [:])
+    }
+
+    func testABodyWithoutExperiencesKeepsTheCachedValuesAndAnExplicitMapReplacesThem() async throws {
+        let harness = CoreHarness()
+        let core = harness.makeCore()
+        harness.transport.enqueueMessages(FakeResponse(status: 200, body: try fixtureData("messages-experiences")))
+        await core.syncMessages()
+        harness.transport.enqueueMessages(FakeResponse(status: 200, body: try fixtureData("messages")))
+        await core.syncMessages()
+        XCTAssertEqual(core.experiencesMirror.withLock { $0["onboarding_flow"]?.variant }, "B")
+        // Kept across a relaunch too, though the cached body no longer has them.
+        XCTAssertEqual(harness.makeCore().experiencesMirror.withLock { $0["onboarding_flow"]?.variant }, "B")
+
+        let empty = #"{"data":{"syncedAt":null,"contentCards":[],"inAppMessages":[],"experiences":{}}}"#
+        harness.transport.enqueueMessages(FakeResponse(status: 200, body: Data(empty.utf8)))
+        await core.syncMessages()
+        XCTAssertEqual(core.experiencesMirror.withLock { $0 }, [:])
     }
 
     func testViewedOncePerSessionPerKey() async throws {

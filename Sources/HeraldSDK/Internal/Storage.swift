@@ -58,6 +58,8 @@ struct PersistedState: Codable, Equatable {
     /// The app went to the background and hasn't come back: sessions time out after `backgroundSessionTimeout`.
     var inBackground = false
     var consent: ConsentRecord?
+    /// The current user's (or guest device's) experiences from the last sync that carried them.
+    var experiences: [String: ExperienceVariant] = [:]
 
     init(deviceId: String) {
         self.deviceId = deviceId
@@ -67,7 +69,7 @@ struct PersistedState: Codable, Equatable {
         case deviceId, userId, userToken, pendingTokens, dropped, enabled, session, lastShown, lastDisplayAt
         case pendingMessageIds, dismissedCardIds, messagesETag, pushToken, deferredPushSubscription, recentPushOpens
         case impressedCardIds, userTokenRequired, liveActivityToken, heraldId, appVersion, appBuild, sessionIndex, lastSessionId
-        case inBackground, consent
+        case inBackground, consent, experiences
     }
 
     /// Every field but the device id is optional, so state written by an older SDK version still loads.
@@ -98,6 +100,7 @@ struct PersistedState: Codable, Equatable {
         lastSessionId = c.lenient(String.self, .lastSessionId)
         inBackground = c.lenient(Bool.self, .inBackground) ?? false
         consent = c.lenient(ConsentRecord.self, .consent)
+        experiences = c.lenient([String: ExperienceVariant].self, .experiences) ?? [:]
     }
 }
 
