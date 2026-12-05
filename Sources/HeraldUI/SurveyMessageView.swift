@@ -18,7 +18,9 @@ public struct SurveyMessageView: View {
     @State private var text = ""
     @State private var askingFeedback = false
     @State private var thanking = false
-    @State private var contentHeight: CGFloat = 0
+    /// The scrolling content's frame in the scroll view's space, and how tall the scroll view is.
+    @State private var contentFrame: CGRect = .zero
+    @State private var visibleHeight: CGFloat = 0
 
     public init(message: InAppMessage, actions: InAppMessageActions) {
         self.message = message
@@ -47,6 +49,7 @@ public struct SurveyMessageView: View {
                         Text(SurveyStrings.progress(index + 1, survey.questions.count))
                             .font(theme.typography.caption)
                             .foregroundStyle(colors.text)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                     CloseButton(tint: colors.text, actions: actions)
@@ -56,12 +59,27 @@ public struct SurveyMessageView: View {
                 .padding(.top, 4)
                 // As tall as the content, and scrolling once that is more than the card has room for.
                 ScrollView {
-                    content.background(GeometryReader { g in Color.clear.preference(key: ContentHeight.self, value: g.size.height) })
+                    content.background(GeometryReader { g in
+                        Color.clear.preference(key: ContentFrame.self, value: g.frame(in: .named("heraldSurveyScroll")))
+                    })
                 }
-                .frame(maxHeight: contentHeight)
-                .onPreferenceChange(ContentHeight.self) { contentHeight = $0 }
+                .coordinateSpace(name: "heraldSurveyScroll")
+                .frame(maxHeight: contentFrame.height)
+                .background(GeometryReader { g in
+                    Color.clear.onAppear { visibleHeight = g.size.height }.onChange(of: g.size.height) { visibleHeight = $0 }
+                })
+                // A fade at the bottom while more content is below.
+                .overlay(alignment: .bottom) {
+                    if contentFrame.maxY > visibleHeight + 1 {
+                        LinearGradient(colors: [colors.background.opacity(0), colors.background], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 24)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onPreferenceChange(ContentFrame.self) { contentFrame = $0 }
                 VStack(spacing: 8) { footer(colors: colors) }
                     .padding(.horizontal, pad)
+                    .padding(.top, 12)
                     .padding(.bottom, pad)
             }
             .frame(maxWidth: 420)
@@ -91,10 +109,17 @@ public struct SurveyMessageView: View {
                 NPSGrid(spacing: 6) {
                     ForEach(0...10, id: \.self) { n in choice("\(n)", selected: number == n, colors: colors, singleLine: true) { number = n } }
                 }
-                HStack {
-                    Text(SurveyStrings.notLikely)
-                    Spacer()
-                    Text(SurveyStrings.veryLikely)
+                // Side by side when they fit, else stacked (left, then right aligned) at large text sizes.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(SurveyStrings.notLikely).fixedSize()
+                        Spacer(minLength: 8)
+                        Text(SurveyStrings.veryLikely).fixedSize()
+                    }
+                    VStack(spacing: 2) {
+                        Text(SurveyStrings.notLikely).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(SurveyStrings.veryLikely).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }
                 .font(theme.typography.caption)
             case .rating:
@@ -234,15 +259,16 @@ public struct SurveyMessageView: View {
         Button(action: tap) {
             Text(label)
                 .font(theme.typography.button)
-                // Disabled: the same fill at 40% with the label at 60%, readable in light and dark.
-                .foregroundStyle(colors.buttonText.opacity(enabled ? 1 : 0.6))
+                // Disabled: the fill at 40% with the label in the card's text color at 60%, at least 3:1 in light and dark.
+                .foregroundStyle(enabled ? colors.buttonText : colors.text.opacity(0.6))
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(colors.button.opacity(enabled ? 1 : 0.4))
                 .clipShape(RoundedRectangle(cornerRadius: colors.cornerRadius, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // .plain would dim a disabled button again on top of the colors above.
+        .buttonStyle(UndimmedButtonStyle())
         .disabled(!enabled)
     }
 
@@ -255,9 +281,18 @@ public struct SurveyMessageView: View {
     }
 }
 
-private struct ContentHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+/// Draws the label as is: no pressed or disabled dimming, so the disabled colors are exactly the ones set.
+private struct UndimmedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+private struct ContentFrame: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    // Siblings without the preference report .zero; keep the one real frame.
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
 }
 
 /// The NPS scale: 0–5 on the first row and 6–10 centered under it, every cell the same width and each row as tall as its
