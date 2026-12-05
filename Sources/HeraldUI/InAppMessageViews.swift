@@ -192,6 +192,8 @@ public struct DefaultInAppMessageView: View {
         case .full: FullScreenMessageView(message: message, actions: actions)
         case .html: HTMLMessageView(message: message, actions: actions)
         case .survey: SurveyMessageView(message: message, actions: actions)
+        case .screens: ScreensMessageView(message: message, actions: actions)
+        case .tooltip: TooltipMessageView(message: message, actions: actions)
         }
     }
 }

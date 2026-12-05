@@ -32,6 +32,11 @@ public final class HeraldInAppPresenter: InAppMessagePresenter {
     /// window scene is in the foreground; Herald then keeps the message pending.
     public func present(_ message: InAppMessage, onClose: @escaping @MainActor @Sendable () -> Void) -> Bool {
         guard current == nil, let scene = Self.activeScene() else { return false }
+        if message.type == .tooltip, let anchor = message.content.tooltipAnchor, TooltipAnchors.frame(anchor) == nil {
+            // Stays pending; registerAnchor retries it.
+            TooltipAnchors.waiting.insert(anchor)
+            return false
+        }
         current = OverlaySession(
             scene: scene, message: message, theme: theme, viewProvider: viewProvider,
             onRemoved: { [weak self] in
@@ -172,7 +177,7 @@ struct OverlayHost: View {
         switch message.type {
         case .slideup: return .move(edge: fromTop ? .top : .bottom).combined(with: .opacity)
         case .modal, .survey: return .opacity.combined(with: .scale(scale: 0.92))
-        case .full, .html: return .opacity
+        case .full, .html, .screens, .tooltip: return .opacity
         }
     }
 

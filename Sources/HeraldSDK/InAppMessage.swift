@@ -5,8 +5,9 @@ import Foundation
 /// draws it. Style fields that are nil mean "use the app theme".
 public struct InAppMessage: Sendable, Hashable, Identifiable {
     public enum MessageType: String, Sendable, Hashable, CaseIterable {
-        /// `survey`: questions in `content.survey`.
-        case slideup, modal, full, html, survey
+        /// `survey`: questions in `content.survey`. `screens`: onboarding pages in `content.screens`. `tooltip`: a bubble
+        /// pointing at the view the app registered under `content.tooltip.anchor`.
+        case slideup, modal, full, html, survey, screens, tooltip
     }
 
     public enum SlideFrom: String, Sendable, Hashable {
@@ -60,11 +61,16 @@ public struct InAppMessage: Sendable, Hashable, Identifiable {
         public let credit: MediaCredit?
         /// The questions of a `.survey` message.
         public let survey: InAppSurvey?
+        /// The pages of a `.screens` message.
+        public let screens: InAppScreens?
+        /// The anchor ID of a `.tooltip` message (`header`, `body` and `buttons` hold its text and button).
+        public let tooltipAnchor: String?
 
         public init(
             header: String? = nil, body: String? = nil, imageUrl: URL? = nil, buttons: [Button] = [],
             html: String? = nil, slideFrom: SlideFrom? = nil, dismissAfterSeconds: Double? = nil,
-            videoUrl: URL? = nil, videoPosterUrl: URL? = nil, credit: MediaCredit? = nil, survey: InAppSurvey? = nil
+            videoUrl: URL? = nil, videoPosterUrl: URL? = nil, credit: MediaCredit? = nil, survey: InAppSurvey? = nil,
+            screens: InAppScreens? = nil, tooltipAnchor: String? = nil
         ) {
             self.header = header
             self.body = body
@@ -77,6 +83,8 @@ public struct InAppMessage: Sendable, Hashable, Identifiable {
             self.videoPosterUrl = videoPosterUrl
             self.credit = credit
             self.survey = survey
+            self.screens = screens
+            self.tooltipAnchor = tooltipAnchor
         }
     }
 
@@ -179,6 +187,56 @@ public struct InAppSurvey: Sendable, Hashable {
     public static func feedbackId(_ question: Question) -> String { "\(question.key)_feedback" }
 }
 
+/// Onboarding screens: 1 to 6 full-screen pages swiped in order. The default view sends `screens_viewed`,
+/// `screens_button_tapped` and `screens_completed` with `messageId` = `id`.
+public struct InAppScreens: Sendable, Hashable {
+    public enum Action: String, Sendable, Hashable {
+        /// `next` on the last page finishes the flow.
+        case next, close, deeplink, pushPermission = "push_permission"
+    }
+
+    public struct Button: Sendable, Hashable, Identifiable {
+        public let id: String
+        public let text: String
+        public let action: Action
+        /// The deep link of a `.deeplink` button.
+        public let url: URL?
+
+        public init(id: String, text: String, action: Action, url: URL? = nil) {
+            self.id = id
+            self.text = text
+            self.action = action
+            self.url = url
+        }
+    }
+
+    public struct Page: Sendable, Hashable {
+        public let imageUrl: URL?
+        public let title: String
+        public let body: String?
+        public let buttons: [Button]
+
+        public init(imageUrl: URL? = nil, title: String, body: String? = nil, buttons: [Button] = []) {
+            self.imageUrl = imageUrl
+            self.title = title
+            self.body = body
+            self.buttons = buttons
+        }
+    }
+
+    /// The campaign the analytics events belong to.
+    public let id: String
+    public let pages: [Page]
+    /// Shows a Skip button.
+    public let skippable: Bool
+
+    public init(id: String, pages: [Page], skippable: Bool = false) {
+        self.id = id
+        self.pages = pages
+        self.skippable = skippable
+    }
+}
+
 public enum InAppTrigger: Sendable, Hashable {
     case sessionStart
     /// A custom event tracked with `track(_:properties:)`; every filter must match.
@@ -264,6 +322,12 @@ extension InAppMessage: Decodable {
         if type == .survey, content.survey == nil {
             throw DecodingError.dataCorruptedError(forKey: .content, in: c, debugDescription: "survey message without a usable survey")
         }
+        if type == .screens, content.screens == nil {
+            throw DecodingError.dataCorruptedError(forKey: .content, in: c, debugDescription: "screens message without usable pages")
+        }
+        if type == .tooltip, (content.tooltipAnchor ?? "").isEmpty {
+            throw DecodingError.dataCorruptedError(forKey: .content, in: c, debugDescription: "tooltip message without an anchor")
+        }
         self.init(
             id: try c.decode(String.self, forKey: .id),
             type: type,
@@ -333,8 +397,10 @@ extension InAppReEligibility: Decodable {
 
 extension InAppMessage.Content: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case header, body, imageUrl, buttons, html, slideFrom, dismissAfterSeconds, videoUrl, videoPosterUrl, credit, survey
+        case header, body, imageUrl, buttons, html, slideFrom, dismissAfterSeconds, videoUrl, videoPosterUrl, credit, survey,
+            screens, tooltip
     }
+    private enum TooltipKeys: String, CodingKey { case anchor }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -350,7 +416,9 @@ extension InAppMessage.Content: Decodable {
             videoUrl: c.lenientURL(.videoUrl),
             videoPosterUrl: c.lenientURL(.videoPosterUrl),
             credit: c.lenient(MediaCredit.self, .credit),
-            survey: c.lenient(InAppSurvey.self, .survey)
+            survey: c.lenient(InAppSurvey.self, .survey),
+            screens: c.lenient(InAppScreens.self, .screens),
+            tooltipAnchor: (try? c.nestedContainer(keyedBy: TooltipKeys.self, forKey: .tooltip))?.lenient(String.self, .anchor)
         )
     }
 }
@@ -390,6 +458,50 @@ extension InAppSurvey: Decodable {
             questions: questions,
             thankYou: (thanks?.lenient(String.self, .title)).map { ThankYou(title: $0, body: thanks?.lenient(String.self, .body)) }
         )
+    }
+}
+
+/// Strict: an unknown button action, a deep link button without a URL or no pages voids the screens.
+extension InAppScreens: Decodable {
+    private enum CodingKeys: String, CodingKey { case id, pages, skippable }
+    private enum PageKeys: String, CodingKey { case imageUrl, title, body, buttons }
+    private enum ButtonKeys: String, CodingKey { case id, text, action }
+    private enum ActionKeys: String, CodingKey { case type, value }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var list = try c.nestedUnkeyedContainer(forKey: .pages)
+        var pages: [Page] = []
+        while !list.isAtEnd {
+            let p = try list.nestedContainer(keyedBy: PageKeys.self)
+            var buttons: [Button] = []
+            if var b = try? p.nestedUnkeyedContainer(forKey: .buttons) {
+                while !b.isAtEnd {
+                    let button = try b.nestedContainer(keyedBy: ButtonKeys.self)
+                    let a = try button.nestedContainer(keyedBy: ActionKeys.self, forKey: .action)
+                    let rawAction = try a.decode(String.self, forKey: .type)
+                    guard let action = Action(rawValue: rawAction) else {
+                        throw DecodingError.dataCorruptedError(forKey: .type, in: a, debugDescription: "Unknown action \(rawAction)")
+                    }
+                    let url = a.lenientURL(.value)
+                    if action == .deeplink, url == nil {
+                        throw DecodingError.dataCorruptedError(forKey: .value, in: a, debugDescription: "Deep link button without a URL")
+                    }
+                    buttons.append(Button(
+                        id: try button.decode(String.self, forKey: .id), text: try button.decode(String.self, forKey: .text),
+                        action: action, url: url
+                    ))
+                }
+            }
+            pages.append(Page(
+                imageUrl: p.lenientURL(.imageUrl), title: try p.decode(String.self, forKey: .title),
+                body: p.lenient(String.self, .body), buttons: buttons
+            ))
+        }
+        if pages.isEmpty {
+            throw DecodingError.dataCorruptedError(forKey: .pages, in: c, debugDescription: "Screens without pages")
+        }
+        self.init(id: try c.decode(String.self, forKey: .id), pages: pages, skippable: c.lenient(Bool.self, .skippable) ?? false)
     }
 }
 
