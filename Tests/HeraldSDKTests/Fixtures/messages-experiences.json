@@ -1,0 +1,13 @@
+{
+  "data": {
+    "syncedAt": "2026-11-09T14:00:00.000Z",
+    "contentCards": [],
+    "inAppMessages": [],
+    "experiences": {
+      "onboarding_flow": { "variant": "B", "value": { "steps": 1, "skippable": true, "title": "Welcome" } },
+      "paywall_layout": { "variant": "A", "value": {} },
+      "bad_value": { "variant": "C", "value": "not an object" },
+      "bad_variant": { "value": { "steps": 2 } }
+    }
+  }
+}

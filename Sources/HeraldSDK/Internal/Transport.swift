@@ -99,6 +99,8 @@ struct MessagesPayload {
     var contentCards: [ContentCard]
     var inAppMessages: [InAppMessage]
     var banners: [Banner] = []
+    /// Experience key → the person's variant; a malformed entry is skipped.
+    var experiences: [String: ExperienceVariant] = [:]
 
     static let empty = MessagesPayload(syncedAt: nil, contentCards: [], inAppMessages: [])
 
@@ -111,7 +113,7 @@ struct MessagesPayload {
     private struct Body: Decodable {
         let payload: MessagesPayload
 
-        private enum CodingKeys: String, CodingKey { case syncedAt, contentCards, inAppMessages, banners }
+        private enum CodingKeys: String, CodingKey { case syncedAt, contentCards, inAppMessages, banners, experiences }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -119,8 +121,15 @@ struct MessagesPayload {
                 syncedAt: c.lenientDate(.syncedAt),
                 contentCards: (c.lenient([Lossy<ContentCard>].self, .contentCards) ?? []).compactMap(\.value),
                 inAppMessages: (c.lenient([Lossy<InAppMessage>].self, .inAppMessages) ?? []).compactMap(\.value),
-                banners: (c.lenient([Lossy<Banner>].self, .banners) ?? []).compactMap(\.value)
+                banners: (c.lenient([Lossy<Banner>].self, .banners) ?? []).compactMap(\.value),
+                experiences: (c.lenient([String: Lossy<ExperienceVariant>].self, .experiences) ?? [:]).compactMapValues(\.value)
             )
         }
     }
+}
+
+/// One experience as the server assigned it: `{ "variant": "B", "value": { … } }`.
+struct ExperienceVariant: Decodable, Equatable, Sendable {
+    let variant: String
+    let value: [String: HeraldValue]
 }

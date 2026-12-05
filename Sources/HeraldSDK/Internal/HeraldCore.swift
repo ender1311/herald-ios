@@ -46,6 +46,11 @@ actor HeraldCore {
     private let crashReports: CrashReports?
     /// `state.heraldId`, readable from any thread for `Herald.heraldId`.
     nonisolated let heraldIdMirror: OSAllocatedUnfairLock<String?>
+    /// The synced experiences, readable from any thread for `Herald.experience(_:)`.
+    nonisolated let experiencesMirror: OSAllocatedUnfairLock<[String: ExperienceVariant]>
+    /// Experience keys already reported as viewed in `viewedSession`: `experience_viewed` goes once per session.
+    private var viewedSession: String?
+    private var viewedKeys: Set<String> = []
 
     private(set) var state: PersistedState
     private let queue: EventQueue
@@ -105,9 +110,11 @@ actor HeraldCore {
         registerForPush: @escaping @Sendable () async -> Void = PushRegistrar.register,
         queueCap: Int = EventQueue.defaultCap,
         heraldIdMirror: OSAllocatedUnfairLock<String?> = OSAllocatedUnfairLock(initialState: nil),
-        remoteVersion: OSAllocatedUnfairLock<String?> = OSAllocatedUnfairLock(initialState: nil)
+        remoteVersion: OSAllocatedUnfairLock<String?> = OSAllocatedUnfairLock(initialState: nil),
+        experiencesMirror: OSAllocatedUnfairLock<[String: ExperienceVariant]> = OSAllocatedUnfairLock(initialState: [:])
     ) {
         self.heraldIdMirror = heraldIdMirror
+        self.experiencesMirror = experiencesMirror
         self.bundleId = bundleId
         self.registerForPush = registerForPush
         localConfiguration = configuration
@@ -137,6 +144,7 @@ actor HeraldCore {
             cards = payload.contentCards
             banners = payload.banners
             engine.messages = payload.inAppMessages
+            experiencesMirror.withLock { $0 = payload.experiences }
         }
         storage.saveState(state)
         heraldIdMirror.withLock { [id = state.heraldId] in $0 = id }
@@ -292,6 +300,7 @@ actor HeraldCore {
         cards = []
         banners = []
         engine.messages = []
+        experiencesMirror.withLock { $0 = [:] }
         publishCards()
     }
 
@@ -312,6 +321,19 @@ actor HeraldCore {
         }
         record("track", fields)
         fire(.event(name: name, properties: properties))
+    }
+
+    /// `experience_viewed { key, variant }`, once per session per key: Herald credits a variant's goal only to people
+    /// who saw it.
+    func experienceViewed(key: String, variant: String) {
+        guard state.enabled else { return }
+        ensureSession()
+        if viewedSession != state.session?.id {
+            viewedSession = state.session?.id
+            viewedKeys = []
+        }
+        guard viewedKeys.insert(key).inserted else { return }
+        record("track", ["name": .string("experience_viewed"), "properties": ["key": .string(key), "variant": .string(variant)]])
     }
 
     /// `automatic`: recorded by the SDK itself, only with `trackExternalPushes` on.
@@ -911,6 +933,7 @@ actor HeraldCore {
         intervalRetry?.cancel()
         state = PersistedState(deviceId: UUID().uuidString.lowercased())
         heraldIdMirror.withLock { $0 = nil }
+        experiencesMirror.withLock { $0 = [:] }
         state.enabled = false
         cards = []
         banners = []
@@ -1385,6 +1408,7 @@ actor HeraldCore {
         cards = payload.contentCards
         banners = payload.banners
         engine.messages = payload.inAppMessages
+        experiencesMirror.withLock { $0 = payload.experiences }
         // Forget local dismissals the server no longer returns.
         let ids = Set(cards.map(\.id))
         state.dismissedCardIds = state.dismissedCardIds.filter { ids.contains($0) }

@@ -37,6 +37,7 @@ public final class Herald: Sendable {
     private let enabledState = OSAllocatedUnfairLock<Bool?>(initialState: nil)
     private let heraldIdState = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let remoteVersion = OSAllocatedUnfairLock<String?>(initialState: nil)
+    private let experiences = OSAllocatedUnfairLock<[String: ExperienceVariant]>(initialState: [:])
     private let startedWith = OSAllocatedUnfairLock<HeraldConfiguration?>(initialState: nil)
 
     /// What `configure` was given, for Herald's own modules (HeraldGeofence); nil before it runs.
@@ -86,7 +87,8 @@ public final class Herald: Sendable {
         Task.detached(priority: .utility) {
             let core = HeraldCore(
                 configuration: configuration, storage: storage(), transport: transport, deviceInfo: deviceInfo,
-                output: bridge, heraldIdMirror: self.heraldIdState, remoteVersion: self.remoteVersion
+                output: bridge, heraldIdMirror: self.heraldIdState, remoteVersion: self.remoteVersion,
+                experiencesMirror: self.experiences
             )
             let loaded = await core.state.enabled
             self.enabledState.withLock { if $0 == nil { $0 = loaded } }
@@ -139,6 +141,18 @@ public final class Herald: Sendable {
     /// `reset()` or identifying another user. Cached across launches once `configure` has loaded it.
     public var heraldId: String? {
         heraldIdState.withLock { $0 }
+    }
+
+    // MARK: - Experiences
+
+    /// The signed-in person's value for an experience set up in the Herald console (for example "onboarding_flow"),
+    /// from the last sync, so it works offline. Nil before the first sync, for an unknown key, and for people who aren't
+    /// signed in (unless a winner was made the default): keep your app's own default then. Reading a value reports
+    /// `experience_viewed` once per session, so only people who saw a variant count toward its results.
+    public func experience(_ key: String) -> [String: HeraldValue]? {
+        guard let entry = experiences.withLock({ $0[key] }) else { return nil }
+        send { core in core.experienceViewed(key: key, variant: entry.variant) }
+        return entry.value
     }
 
     // MARK: - Events and attributes
