@@ -214,19 +214,25 @@ public struct SurveyMessageView: View {
     }
 }
 
-/// The survey's fixed copy (English). `{app}` in a prompt becomes the app's display name.
+/// The survey's fixed copy: English unless the app's `Localizable.strings` (main bundle) defines the `herald_survey_*`
+/// key, the same keys Android's herald-ui strings use. `herald_survey_progress` takes two integers (`%1$d of %2$d`)
+/// and `herald_survey_stars` one (`%d stars`; a `.stringsdict` entry can pluralize it).
 enum SurveyStrings {
-    static let next = "Next"
-    static let submit = "Submit"
-    static let done = "Done"
-    static let send = "Send"
-    static let yes = "Yes"
-    static let notReally = "Not really"
-    static let notLikely = "Not likely"
-    static let veryLikely = "Very likely"
-    static let feedbackPrompt = "What could we do better?"
-    static func progress(_ n: Int, _ of: Int) -> String { "\(n) of \(of)" }
-    static func stars(_ n: Int) -> String { n == 1 ? "1 star" : "\(n) stars" }
+    static func text(_ key: String, _ english: String, bundle: Bundle = .main) -> String {
+        bundle.localizedString(forKey: key, value: english, table: nil)
+    }
+
+    static var next: String { text("herald_survey_next", "Next") }
+    static var submit: String { text("herald_survey_submit", "Submit") }
+    static var done: String { text("herald_survey_done", "Done") }
+    static var send: String { text("herald_survey_send", "Send") }
+    static var yes: String { text("herald_survey_yes", "Yes") }
+    static var notReally: String { text("herald_survey_not_really", "Not really") }
+    static var notLikely: String { text("herald_survey_not_likely", "Not likely") }
+    static var veryLikely: String { text("herald_survey_very_likely", "Very likely") }
+    static var feedbackPrompt: String { text("herald_survey_feedback", "What could we do better?") }
+    static func progress(_ n: Int, _ of: Int) -> String { String(format: text("herald_survey_progress", "%1$d of %2$d"), n, of) }
+    static func stars(_ n: Int) -> String { String(format: text("herald_survey_stars", n == 1 ? "%d star" : "%d stars"), n) }
 
     static func withAppName(_ prompt: String, bundle: Bundle = .main) -> String {
         let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
