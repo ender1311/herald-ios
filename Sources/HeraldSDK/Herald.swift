@@ -484,7 +484,7 @@ public final class Herald: Sendable {
     /// The banner for `placement` (such as `"home_top"`), or nil when there is none for this person. Banners sync at
     /// launch, when a session starts and every 30 minutes while the app is open.
     @MainActor public func banner(for placement: String) -> Banner? {
-        banners.banner(for: placement)
+        banners.banners.first { $0.placement == placement && !$0.isExpired(at: Date()) }
     }
 
     /// Only for custom displays (`BannerView` logs these): the banner was shown. Logged once per banner per session.

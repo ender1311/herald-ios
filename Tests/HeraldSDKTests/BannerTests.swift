@@ -62,6 +62,17 @@ final class BannerTests: XCTestCase {
         }
     }
 
+    func testARejectedImpressionIsNotRememberedAsSeen() async throws {
+        let harness = CoreHarness()
+        let core = harness.makeCore()
+        let bad = Banner(id: "b_bad", placement: "home_top", title: "T", decisionId: String(repeating: "d", count: 201))
+        await core.logBannerImpression(bad)
+        await core.flushNow()
+        XCTAssertEqual(try interactions(harness).count, 0)
+        let seen = await core.state.impressedCardIds
+        XCTAssertFalse(seen.contains("b_bad"))
+    }
+
     func testSyncsAgainAfterThirtyMinutesInTheForeground() async throws {
         let harness = CoreHarness()
         let core = harness.makeCore()

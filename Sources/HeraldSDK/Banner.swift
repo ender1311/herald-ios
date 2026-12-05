@@ -60,18 +60,13 @@ extension Banner: Decodable {
     }
 }
 
-/// The current user's banners, one per placement, unexpired. Observe it from SwiftUI
-/// (`@ObservedObject var store = Herald.shared.banners`) or read `banner(for:)`.
+/// The current user's banners, one per placement. Observe it from SwiftUI
+/// (`@ObservedObject var store = Herald.shared.banners`); look one up with `Herald.shared.banner(for:)`.
 @MainActor
 public final class BannerStore: ObservableObject {
     @Published public private(set) var banners: [Banner] = []
 
     nonisolated init() {}
-
-    /// The banner for `placement`, or nil when Herald has none for this person (or it expired).
-    public func banner(for placement: String) -> Banner? {
-        banners.first { $0.placement == placement && !$0.isExpired(at: Date()) }
-    }
 
     func update(_ banners: [Banner]) {
         guard banners != self.banners else { return }

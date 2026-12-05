@@ -3,7 +3,8 @@ import HeraldSDK
 import SwiftUI
 
 /// The banner Herald picked for this person in `placement` (a key from Settings › Placements, such as `"home_top"`),
-/// or nothing at all (zero height) when there is none. Give it the size the slot needs (`.frame(height: 100)`).
+/// or nothing at all (zero height) when there is none. `height` is the slot's height while a banner shows; leave it
+/// nil to size to the content.
 ///
 /// It logs an impression when it appears (once per banner per session) and a click when tapped. A click is then
 /// passed to `onClick`, or by default the banner's url opens through `Herald.shared.deepLinkHandler` and then the
@@ -11,22 +12,26 @@ import SwiftUI
 /// VoiceOver reads the banner as one button.
 ///
 /// ```swift
-/// BannerView(placement: "home_top").padding(.horizontal)
+/// BannerView(placement: "home_top", height: 100).padding(.horizontal)
 /// ```
 public struct BannerView: View {
     private let placement: String
+    private let height: CGFloat?
     private let onClick: ((Banner) -> Void)?
     @ObservedObject private var store = Herald.shared.banners
     @Environment(\.openURL) private var openURL
 
-    public init(placement: String, onClick: ((Banner) -> Void)? = nil) {
+    public init(placement: String, height: CGFloat? = nil, onClick: ((Banner) -> Void)? = nil) {
         self.placement = placement
+        self.height = height
         self.onClick = onClick
     }
 
     public var body: some View {
-        if let banner = store.banner(for: placement) {
+        // `store` is observed, so every banner change redraws this.
+        if let banner = Herald.shared.banner(for: placement) {
             BannerContentView(banner: banner) { click(banner) }
+                .frame(height: height)
                 .id(banner.id)  // a new banner appears again, so it logs its own impression
                 .onAppear { Herald.shared.logImpression(banner) }
         }
