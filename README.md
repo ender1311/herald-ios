@@ -13,7 +13,7 @@ In Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/ender1311/herald-ios", from: "0.6.0"),
+    .package(url: "https://github.com/ender1311/herald-ios", from: "0.7.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [
@@ -88,7 +88,7 @@ https://heraldsdk.com/docs/push-notifications/pushes-your-app-sends
 
 ## Geofences
 
-0.7.0, not released yet. Add the `HeraldGeofence` library product, ask for "Always" location permission in your own flow, then call `Herald.shared.enableGeofences()` after `configure` at every launch. The SDK never asks for permission and reads no location before that call. It monitors the app's 20 nearest geofences (Settings, Geofences in the console) and sends `$geofence_enter` / `$geofence_exit`. Guide: https://heraldsdk.com/docs/concepts/geofences
+From 0.7.0. Add the `HeraldGeofence` library product, ask for "Always" location permission in your own flow, then call `Herald.shared.enableGeofences()` after `configure` at every launch. The SDK never asks for permission and reads no location before that call. It monitors the app's 20 nearest geofences (Settings, Geofences in the console) and sends `$geofence_enter` / `$geofence_exit`. Guide: https://heraldsdk.com/docs/concepts/geofences
 
 ## License
 
